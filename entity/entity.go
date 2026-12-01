@@ -200,6 +200,7 @@ type ChannelInfo struct {
 	Filename         string
 	StreamedAt       string
 	LastSeen         string // last time it was seen on air ("" = never seen); StreamedAt stands in for old configs
+	LastSeenUnix     int64  // the same moment in unix seconds (0 = never seen), for the mobile app
 	MaxDuration      string
 	MaxFilesize      string
 	CreatedAt        int64

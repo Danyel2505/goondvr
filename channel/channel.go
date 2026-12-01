@@ -332,6 +332,7 @@ func (ch *Channel) ExportInfo() *entity.ChannelInfo {
 		MaxFilesize:      internal.FormatFilesize(set.MaxFilesize * 1024 * 1024), // MaxFilesize from config is in MB
 		StreamedAt:       streamedAt,
 		LastSeen:         lastSeen,
+		LastSeenUnix:     lastSeenUnix,
 		CreatedAt:        ch.Config.CreatedAt,
 		Duration:         internal.FormatDuration(duration),
 		Filesize:         internal.FormatFilesize(filesize),
