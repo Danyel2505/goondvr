@@ -105,6 +105,10 @@ func SetupViews(r *gin.Engine) {
 	r.POST("/update_channel/:channelID", UpdateChannel)
 	r.GET("/api/stats", Stats)
 	r.POST("/api/detect/models", DetectModels)
+	r.GET("/api/mobile", MobileStatus)
+	r.POST("/api/mobile/settings", MobileApply)
+	r.POST("/api/mobile/pair", MobilePair)
+	r.POST("/api/mobile/revoke/:id", MobileRevoke)
 }
 
 // LoadHTMLFromEmbedFS loads specific HTML templates from an embedded filesystem and registers them with Gin.

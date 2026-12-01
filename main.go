@@ -12,6 +12,7 @@ import (
 	"github.com/HeapOfChaos/goondvr/entity"
 	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/manager"
+	"github.com/HeapOfChaos/goondvr/mobile"
 	"github.com/HeapOfChaos/goondvr/router"
 	"github.com/HeapOfChaos/goondvr/server"
 	"github.com/urfave/cli/v2"
@@ -236,6 +237,9 @@ func start(c *cli.Context) error {
 		fmt.Println("Closing: stopping the recordings and saving (press Ctrl+C again to exit at once)...")
 		go func() { <-sigCh; os.Exit(1) }()
 		server.Manager.Shutdown()
+		if router.Mobile != nil {
+			router.Mobile.Stop()
+		}
 		fmt.Println("Closed.")
 		os.Exit(0)
 	}()
@@ -250,6 +254,19 @@ func start(c *cli.Context) error {
 		}
 
 		fmt.Printf("Loaded %d channel(s). Server is ready.\n\n", len(server.Manager.ChannelInfo()))
+
+		// the door of the Android app (off until it is turned on in Settings → Mobile)
+		if mob, err := mobile.New("./conf", c.String("port"), server.Config.Version); err != nil {
+			log.Printf("WARN  mobile access is not available: %v", err)
+		} else {
+			mob.SetDeps(mobile.Deps{Thumb: router.MobileThumb, SaveSettings: manager.SaveSettings})
+			router.Mobile = mob
+			if err := mob.Start(); err != nil {
+				log.Printf("WARN  mobile access could not start: %v (change the port in Settings → Mobile)", err)
+			} else if st := mob.Status(); st.Listening {
+				fmt.Printf("📱 Mobile access is on, port %d\n\n", st.Port)
+			}
+		}
 
 		return router.SetupRouter().Run(":" + c.String("port"))
 	}

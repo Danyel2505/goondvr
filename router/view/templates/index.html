@@ -337,6 +337,7 @@
                         <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="sp-detection" aria-selected="false" tabindex="-1">Image detection</button>
                         <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="files" aria-controls="sp-files" aria-selected="false" tabindex="-1">Files</button>
                         <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="notifications" aria-controls="sp-notifications" aria-selected="false" tabindex="-1">Notifications</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="mobile" aria-controls="sp-mobile" aria-selected="false" tabindex="-1">Mobile</button>
                     </div>
 
                     <div class="ts-content is-vertically-padded">
@@ -766,6 +767,65 @@
                         </div>
                         <!-- / Stream Online Toggle -->
                         </div>
+                        <!-- Phone app (Android): no field has a name, so nothing here is sent with the Save button -->
+                        <div class="settings-pane" role="tabpanel" id="sp-mobile" data-pane="mobile" hidden>
+                            <div class="ts-control is-wide">
+                                <div class="label">Phone app (Android)</div>
+                                <div class="content">
+                                    <label class="ts-switch"><input type="checkbox" id="sm-enabled" /> Allow the Android app to connect to this PC</label>
+                                    <div class="ts-text is-description has-top-spaced-small">See the channels and their pictures, pause, resume, add channels and change settings from your phone. The connection is encrypted and every phone must be paired with a one-time link. Install <b>Tailscale</b> on this PC and on the phone to reach it from anywhere without opening any port on your router.</div>
+                                    <div id="sm-warn" class="ts-text is-description has-top-spaced-small" hidden>The web page of this PC has no password: anyone on your network could pair a phone. Start the program with <code>--admin-username</code> and <code>--admin-password</code>.</div>
+                                </div>
+                            </div>
+                            <div class="ts-control is-wide has-top-spaced-large">
+                                <div class="label">Who can connect</div>
+                                <div class="content">
+                                    <div class="ts-select">
+                                        <select id="sm-allow">
+                                            <option value="tailscale">Tailscale and this PC only (recommended)</option>
+                                            <option value="local">Also my local network</option>
+                                            <option value="any">Any address (only if you opened the port on purpose)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="ts-control is-wide has-top-spaced-large">
+                                <div class="label">Port and name</div>
+                                <div class="content">
+                                    <div class="ts-grid is-relaxed is-2-columns">
+                                        <div class="column">
+                                            <div class="ts-text is-bold">Port</div>
+                                            <div class="ts-input has-top-spaced-small"><input type="number" id="sm-port" min="1024" max="65535" placeholder="8443" /></div>
+                                        </div>
+                                        <div class="column">
+                                            <div class="ts-text is-bold">Name of this PC in the app</div>
+                                            <div class="ts-input has-top-spaced-small"><input type="text" id="sm-name" maxlength="40" placeholder="(the computer's name)" /></div>
+                                        </div>
+                                    </div>
+                                    <button type="button" class="ts-button is-small has-top-spaced" id="sm-apply">Apply</button>
+                                    <span id="sm-msg" class="ts-text is-small has-start-spaced"></span>
+                                </div>
+                            </div>
+                            <div class="ts-control is-wide has-top-spaced-large">
+                                <div class="label">Pair a phone</div>
+                                <div class="content">
+                                    <div class="ts-text is-description is-small">Choose the address the phone will use (the Tailscale one starts with 100.), create the link, send it to your phone (a message to yourself works) and open it there with the app installed. It works once and expires in 10 minutes.</div>
+                                    <div class="ts-input has-top-spaced-small"><input type="text" id="sm-host" list="sm-hosts" placeholder="Address of this PC" autocomplete="off" /></div>
+                                    <datalist id="sm-hosts"></datalist>
+                                    <button type="button" class="ts-button is-small has-top-spaced-small" id="sm-pair">Create pairing link</button>
+                                    <div id="sm-link-box" hidden>
+                                        <div class="ts-input has-top-spaced-small"><input type="text" id="sm-link" readonly /></div>
+                                        <button type="button" class="ts-button is-small is-outlined has-top-spaced-small" id="sm-copy">Copy</button>
+                                        <span id="sm-code" class="ts-text is-small has-start-spaced"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="ts-control is-wide has-top-spaced-large">
+                                <div class="label">Paired phones</div>
+                                <div class="content"><div id="sm-devices" class="ts-text is-small"></div></div>
+                            </div>
+                        </div>
+                        <!-- / Phone app (Android) -->
                     </div>
 
                     <div class="ts-divider"></div>
@@ -2094,6 +2154,76 @@
                 try { saved = localStorage.getItem('tab:' + bar.dataset.tabs); } catch (e) { /* not available */ }
                 if (saved && tabs.some(function (b) { return b.dataset.tab === saved; })) show(saved);
             });
+
+            // Settings → Mobile: talks to /api/mobile*; nothing here goes through the Save button.
+            (function () {
+                const pane = document.getElementById('sp-mobile');
+                if (!pane) return;
+                const $ = function (id) { return document.getElementById(id); };
+                function say(msg, bad) { const e = $('sm-msg'); e.textContent = msg || ''; e.style.color = bad ? '#c0392b' : ''; }
+                async function call(method, url, form) {
+                    const opt = { method: method, headers: { 'X-Requested-With': 'goondvr' } };
+                    if (form) { opt.body = new URLSearchParams(form); opt.headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
+                    try {
+                        const r = await fetch(url, opt);
+                        const j = await r.json();
+                        if (!r.ok && !j.error) j.error = 'error ' + r.status;
+                        return j;
+                    } catch (e) { return { error: 'the program does not answer' }; }
+                }
+                function when(ts) { return ts ? new Date(ts * 1000).toLocaleString() : 'never'; }
+                function draw(j) {
+                    if (!j.mobile) { say(j.error || '', true); return; }
+                    const m = j.mobile;
+                    $('sm-enabled').checked = m.enabled;
+                    $('sm-allow').value = m.allow;
+                    $('sm-port').value = m.port;
+                    $('sm-name').value = m.name || '';
+                    $('sm-warn').hidden = !!j.web_protected;
+                    const dl = $('sm-hosts'); dl.textContent = '';
+                    (m.addresses || []).forEach(function (a) { const o = document.createElement('option'); o.value = a; dl.appendChild(o); });
+                    if (!$('sm-host').value && m.addresses && m.addresses.length) $('sm-host').value = m.addresses[0];
+                    const list = $('sm-devices'); list.textContent = '';
+                    if (!m.devices || !m.devices.length) list.textContent = 'No phone is paired yet.';
+                    (m.devices || []).forEach(function (d) {
+                        const row = document.createElement('div');
+                        row.className = 'has-top-spaced-small';
+                        const t = document.createElement('span');
+                        t.textContent = d.name + ' - paired ' + when(d.created) + ', last seen ' + when(d.last_seen) + (d.last_ip ? ' from ' + d.last_ip : '') + ' ';
+                        const b = document.createElement('button');
+                        b.type = 'button'; b.className = 'ts-button is-small is-outlined'; b.textContent = 'Revoke';
+                        b.addEventListener('click', async function () {
+                            if (!confirm('Revoke "' + d.name + '"? It will not be able to connect again until it is paired again.')) return;
+                            draw(await call('POST', '/api/mobile/revoke/' + encodeURIComponent(d.id)));
+                        });
+                        row.appendChild(t); row.appendChild(b); list.appendChild(row);
+                    });
+                    if (j.error) say(j.error, true);
+                    else if (m.enabled && m.listening) say('On: port ' + m.port + ', certificate ' + m.fingerprint.slice(0, 16) + '...');
+                    else if (m.enabled) say('Not listening: ' + (m.error || 'unknown error'), true);
+                    else say('Off');
+                }
+                async function load() { draw(await call('GET', '/api/mobile')); }
+                $('sm-apply').addEventListener('click', async function () {
+                    say('...');
+                    draw(await call('POST', '/api/mobile/settings', { enabled: $('sm-enabled').checked, port: $('sm-port').value, allow: $('sm-allow').value, name: $('sm-name').value }));
+                });
+                $('sm-pair').addEventListener('click', async function () {
+                    const j = await call('POST', '/api/mobile/pair', { host: $('sm-host').value });
+                    if (j.error) { say(j.error, true); return; }
+                    $('sm-link').value = j.link; $('sm-link-box').hidden = false;
+                    $('sm-code').textContent = 'Expires ' + new Date(j.expires * 1000).toLocaleTimeString();
+                    $('sm-link').select();
+                });
+                $('sm-copy').addEventListener('click', function () {
+                    $('sm-link').select();
+                    if (navigator.clipboard) navigator.clipboard.writeText($('sm-link').value).catch(function () { document.execCommand('copy'); });
+                    else document.execCommand('copy');
+                });
+                const tab = document.querySelector('.settings-tab[data-tab=mobile]');
+                if (tab) tab.addEventListener('click', load);
+                if (!pane.hidden) load();
+            })();
 
             const channelDialog = document.getElementById('channel-dialog');
             const channelForm = document.getElementById('channel-form');
