@@ -1,0 +1,76 @@
+# Builds the APK of the phone app (android/) on GitHub's servers, because it cannot be built on the PC without
+# the Android SDK. Run it from the "Actions" tab ("Run workflow") or just push a change under android/.
+# The APK is attached to the run (section "Artifacts"). See docs/MANUAL_MOVIL.md.
+name: android-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [community-modifications]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # With your key stored as secrets the APK keeps the same signature, so a new one installs over the old
+      # one and keeps the paired PCs. Without them a throwaway key is made: it works, but every build must be
+      # installed after uninstalling the previous one (the phone must be paired again).
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "::add-mask::$KS_PASS"
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "Firmado con tu clave: las actualizaciones se instalan encima de la anterior." >> "$GITHUB_STEP_SUMMARY"
+          else
+            KS_PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$KS_PASS"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -alias goondvr -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=GoondVR Remote"
+            echo "**Clave temporal**: este APK solo se puede instalar desinstalando antes el anterior. Guarda tu propia clave (ver docs/MANUAL_MOVIL.md) para poder actualizar sin perder los PCs emparejados." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Check and name the APK
+        run: |
+          set -e
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/goondvr-remote.apk
+          ls -l dist
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs dist/goondvr-remote.apk | tee certs.txt
+          {
+            echo "APK: goondvr-remote.apk ($(stat -c %s dist/goondvr-remote.apk) bytes)"
+            echo "SHA-256 del APK: $(sha256sum dist/goondvr-remote.apk | cut -d' ' -f1)"
+            grep "certificate SHA-256" certs.txt | head -1
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goondvr-remote-apk
+          path: dist/goondvr-remote.apk
+          retention-days: 30
