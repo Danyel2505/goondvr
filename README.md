@@ -13,6 +13,7 @@ Features added in this version include:
 - Discord webhook and `ntfy` notifications
 - Renamed accounts are detected (the old page redirects), applied, and the channel shows its history of former names
 - Image detection with your own trained model, locally or on Google Colab: record only while something matches and/or cut clips (step-by-step guide: [docs/GUIA_DETECCION.md](docs/GUIA_DETECCION.md); every setting explained: [docs/MANUAL_DETECCION.md](docs/MANUAL_DETECCION.md), both in Spanish)
+- Android app to control every PC from your phone over Tailscale (live pictures, pause/resume/add/remove, settings, alerts when a channel goes on air); the APK is built on GitHub Actions of your fork (guide in Spanish: [docs/MANUAL_MOVIL.md](docs/MANUAL_MOVIL.md))
 - Crash-safe recordings: finished on console close, atomic config writes, automatic backups of the settings and channels
 
 Example dashboard and settings views from the current web UI.
