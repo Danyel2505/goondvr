@@ -29,6 +29,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+          # Save the downloaded libraries also from this branch (the default is read-only outside main), so
+          # the next builds do not need to ask Maven Central again.
+          cache-read-only: false
 
       # With your key stored as secrets the APK keeps the same signature, so a new one installs over the old
       # one and keeps the paired PCs. Without them a throwaway key is made: it works, but every build must be
@@ -52,8 +55,15 @@ jobs:
           echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # Maven Central sometimes answers "429 Too Many Requests" to GitHub's servers: try again a few times.
       - name: Build
-        run: gradle -p android assembleRelease --no-daemon --stacktrace
+        run: |
+          for i in 1 2 3 4; do
+            gradle -p android assembleRelease --no-daemon --stacktrace && exit 0
+            echo "Attempt $i failed; waiting before trying again"
+            sleep $((i * 40))
+          done
+          exit 1
 
       - name: Check and name the APK
         run: |
