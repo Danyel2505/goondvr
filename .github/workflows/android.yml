@@ -79,6 +79,17 @@ jobs:
             grep "certificate SHA-256" certs.txt | head -1
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Only to read in the log when an install fails: what is inside the APK and what the phone is told.
+      - name: Describe the APK
+        continue-on-error: true
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          "$BT/aapt2" dump badging dist/goondvr-remote.apk | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|launchable|application-label:|native-code|supports-screens)" || true
+          unzip -lv dist/goondvr-remote.apk
+          "$BT/zipalign" -c -v 4 dist/goondvr-remote.apk | tail -3
+          "$BT/apksigner" verify -v dist/goondvr-remote.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: goondvr-remote-apk
