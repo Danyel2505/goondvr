@@ -114,11 +114,29 @@ fun summary(s: State): String {
     return p.joinToString(" · ")
 }
 
-fun explain(e: Exception): String = when {
-    e is ApiException && e.status == 401 -> "Este teléfono ya no está emparejado con el PC. Olvídalo y vuelve a emparejarlo."
-    e is ApiException && e.status == 429 -> "Demasiados intentos fallidos. Espera unos minutos."
-    e is ApiException -> e.message ?: "Error ${e.status}"
-    e is javax.net.ssl.SSLException -> "El certificado no coincide con el del PC emparejado."
-    e is java.io.IOException -> "Sin conexión con el PC. ¿Tailscale está activo en el teléfono y el PC encendido?"
-    else -> e.message ?: e.toString()
+private fun isCertError(e: Throwable?): Boolean {
+    var c = e
+    var n = 0
+    while (c != null && n++ < 6) {
+        if (c is java.security.cert.CertificateException) return true
+        c = c.cause
+    }
+    return false
+}
+
+/** What went wrong, in words, plus the technical name in brackets so a report says exactly what happened. */
+fun explain(e: Exception): String {
+    val detail = " (" + e.javaClass.simpleName + ": " + (e.message ?: "").take(100) + ")"
+    return when {
+        e is ApiException && e.status == 401 -> "Este teléfono ya no está emparejado con el PC. Olvídalo y vuelve a emparejarlo."
+        e is ApiException && e.status == 403 -> "El código es incorrecto o caducó. Crea un enlace nuevo en el PC (dura 10 minutos y sirve una vez)."
+        e is ApiException && e.status == 429 -> "Demasiados intentos fallidos. Espera unos minutos."
+        e is ApiException -> e.message ?: "Error ${e.status}"
+        isCertError(e) -> "El certificado no coincide con el del PC emparejado." + detail
+        e is javax.net.ssl.SSLException ->
+            "No se pudo abrir la conexión segura. Lo más probable: la dirección del enlace no es la de Tailscale (100.…) y el PC la rechaza; mira los avisos de la consola del PC." + detail
+        e is java.io.IOException ->
+            "Sin conexión con el PC. ¿Tailscale activo en el teléfono y en el PC, y el puerto permitido en el firewall de Windows?" + detail
+        else -> e.message ?: e.toString()
+    }
 }

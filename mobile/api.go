@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -138,6 +139,7 @@ func (s *Service) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	token, d, err := s.pair(in.Code, in.Name)
 	if err != nil {
+		log.Printf("WARN  mobile: pairing from %s refused: %v", ip, err)
 		if errors.Is(err, errBadCode) {
 			s.fail(ip)
 			writeErr(w, http.StatusForbidden, err.Error())
@@ -146,6 +148,7 @@ func (s *Service) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
+	log.Printf("INFO  mobile: phone %q paired from %s", d.Name, ip)
 	writeJSON(w, http.StatusOK, map[string]any{"token": token, "id": d.ID, "name": s.ServerName(), "version": s.version})
 }
 

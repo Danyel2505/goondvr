@@ -29,6 +29,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -229,8 +230,9 @@ func (s *Service) startLocked() error {
 	}
 	cfg := &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12}
 	s.srv = srv
+	log.Printf("INFO  mobile: listening on port %d (who can connect: %s)", s.st.Port, allow)
 	go func() {
-		err := srv.Serve(tls.NewListener(&filterListener{Listener: ln, allow: allowFunc(allow)}, cfg))
+		err := srv.Serve(tls.NewListener(&filterListener{Listener: ln, allow: allowFunc(allow), mode: allow}, cfg))
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			s.mu.Lock()
 			s.lastErr = err.Error()
@@ -302,6 +304,28 @@ var _, tailscale6, _ = net.ParseCIDR("fd7a:115c:a1e0::/48")
 type filterListener struct {
 	net.Listener
 	allow func(net.IP) bool
+	mode  string
+	seen  map[string]time.Time // address -> when it was last reported (Accept runs in one goroutine)
+}
+
+// refused says in the console that an address was turned away, at most once a minute per address, because
+// "the phone cannot connect" is otherwise silent.
+func (l *filterListener) refused(a net.Addr) {
+	h, _, err := net.SplitHostPort(a.String())
+	if err != nil {
+		h = a.String()
+	}
+	if len(l.seen) > 200 { // a scan from many addresses must not grow the table without limit
+		l.seen = nil
+	}
+	if l.seen == nil {
+		l.seen = map[string]time.Time{}
+	}
+	if at, ok := l.seen[h]; ok && time.Since(at) < time.Minute {
+		return
+	}
+	l.seen[h] = time.Now()
+	log.Printf("WARN  mobile: connection from %s refused: that address is not allowed by \"Who can connect\" (%s) in Settings → Mobile", h, l.mode)
 }
 
 func (l *filterListener) Accept() (net.Conn, error) {
@@ -313,6 +337,7 @@ func (l *filterListener) Accept() (net.Conn, error) {
 		if ip := addrIP(c.RemoteAddr()); ip != nil && l.allow(ip) {
 			return c, nil
 		}
+		l.refused(c.RemoteAddr())
 		_ = c.Close()
 	}
 }

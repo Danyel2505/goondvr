@@ -97,6 +97,16 @@ firmar actualizaciones falsas de la app. Si los pierdes, solo tendrás que volve
 
 Repite para cada PC: cada uno aparece como un PC independiente en la lista.
 
+### Si no empareja: mira la consola del PC
+
+Desde la versión nolag10 el programa escribe en su consola qué pasa con el teléfono:
+
+- `INFO  mobile: listening on port 8443 (who can connect: tailscale)` → el acceso móvil está activo. Si no aparece, no se activó (Ajustes → Mobile → Apply).
+- `WARN  mobile: connection from 192.168.… refused` → el teléfono llega, pero desde una dirección no permitida (ver tabla de abajo).
+- `WARN  mobile: pairing from … refused: the pairing code is wrong or has expired` → enlace caducado o ya usado.
+- `INFO  mobile: phone "…" paired from 100.…` → emparejado.
+- Si no aparece **ninguna** línea al intentarlo, la conexión ni llega al PC: Tailscale apagado, IP equivocada o firewall de Windows.
+
 ## Uso
 
 - **Lista de PCs**: cada uno muestra «Grabando · En vivo · canales · Disco». Mantén pulsado un PC para olvidarlo.
@@ -126,6 +136,8 @@ Ante una pérdida: revoca el teléfono en cada PC y, si quieres, quítalo de tu 
 
 | Síntoma | Causa probable |
 |---|---|
+| «No se pudo abrir la conexión segura» | El PC cerró la conexión porque la dirección del enlace no es de Tailscale (por ejemplo, pusiste la IP de tu red local). Usa la IP/nombre Tailscale (100.…) del PC, o elige «Also my local network» en Ajustes → Mobile solo para probar en la misma Wi-Fi. La consola del PC lo dice: `WARN  mobile: connection from … refused`. |
+| «El código es incorrecto o caducó» | El enlace dura 10 minutos y sirve una vez. Crea otro en el PC. |
 | «Sin conexión con el PC» | Tailscale apagado en el teléfono o el PC, el programa no está en marcha, o el acceso móvil está desactivado en el panel. |
 | «El certificado no coincide» | El PC regeneró su certificado (se borró `conf`) o es otro equipo en esa IP. Olvida el PC y vuelve a emparejar con un enlace nuevo. |
 | «Este teléfono ya no está emparejado» | Se revocó el teléfono en el PC. Olvídalo y empareja de nuevo. |
