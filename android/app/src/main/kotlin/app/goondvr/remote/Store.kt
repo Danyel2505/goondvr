@@ -19,7 +19,7 @@ class Store(ctx: Context) {
     private val p: SharedPreferences = ctx.applicationContext.getSharedPreferences("goondvr", Context.MODE_PRIVATE)
 
     fun pcs(): List<Pc> = try {
-        Json.parse(p.getString("pcs", "[]")).asList().map { Pc.fromMap(it.asMap()) }
+        Json.parse(p.getString("pcs", null) ?: "[]").asList().map { Pc.fromMap(it.asMap()) }
     } catch (e: IllegalArgumentException) {
         emptyList()
     }

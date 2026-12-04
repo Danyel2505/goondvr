@@ -55,12 +55,15 @@ jobs:
           echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
           echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      # Maven Central sometimes answers "429 Too Many Requests" to GitHub's servers: try again a few times.
+      # Maven Central sometimes answers "429 Too Many Requests" to GitHub's servers: when the failure is a
+      # download problem, try again a few times; a real error in the code stops at once.
       - name: Build
         run: |
           for i in 1 2 3 4; do
-            gradle -p android assembleRelease --no-daemon --stacktrace && exit 0
-            echo "Attempt $i failed; waiting before trying again"
+            gradle -p android assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+            [ "${PIPESTATUS[0]}" -eq 0 ] && exit 0
+            grep -qE "status code 429|Could not GET|Could not resolve|timed out|Connection reset" build.log || exit 1
+            echo "Attempt $i failed on a download; waiting before trying again"
             sleep $((i * 40))
           done
           exit 1
