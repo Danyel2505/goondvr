@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/HeapOfChaos/goondvr/entity"
+	"github.com/HeapOfChaos/goondvr/router/view"
 	"github.com/HeapOfChaos/goondvr/server"
 	"github.com/gin-gonic/gin"
 )
@@ -16,6 +17,8 @@ import (
 type fakeManager struct {
 	server.IManager
 	paused, resumed []string
+	stopped         []string
+	infos           []*entity.ChannelInfo
 	resets          int
 	updatedID       string
 	updated         entity.ChannelPatch
@@ -28,6 +31,9 @@ func (f *fakeManager) UpdateChannel(id string, p entity.ChannelPatch) error {
 }
 
 func (f *fakeManager) ResetPresence() { f.resets++ }
+
+func (f *fakeManager) StopChannel(id string) error        { f.stopped = append(f.stopped, id); return nil }
+func (f *fakeManager) ChannelInfo() []*entity.ChannelInfo { return f.infos }
 
 func (f *fakeManager) PauseChannel(id string) error  { f.paused = append(f.paused, id); return nil }
 func (f *fakeManager) ResumeChannel(id string) error { f.resumed = append(f.resumed, id); return nil }
@@ -180,5 +186,82 @@ func TestUpdateChannelSendsOnlyWhatTheFormHas(t *testing.T) {
 	}
 	if w = postForm(r, "/update_channel/chaturbate__a", "framerate=abc"); w.Code != http.StatusBadRequest {
 		t.Fatalf("a value that is not a number must be a 400, got %d", w.Code)
+	}
+}
+
+func fetchPost(r *gin.Engine, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Fetch", "1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// The page sends its forms in the background: it must get an answer it can use, not a redirect to the whole page.
+func TestFormsSentByThePageGetAnswersNotRedirects(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Chdir(t.TempDir())
+	oldCfg, oldMgr := server.Config, server.Manager
+	server.Config = &entity.Config{Framerate: 60, Resolution: 1080, Pattern: "videos/{{.Username}}", Cookies: "a=1"}
+	fm := &fakeManager{}
+	server.Manager = fm
+	t.Cleanup(func() { server.Config, server.Manager = oldCfg, oldMgr })
+	r := gin.New()
+	r.POST("/update_config", UpdateConfig)
+	r.POST("/stop_channel/:channelID", StopChannel)
+
+	w := fetchPost(r, "/update_config", "cookies=b%3D2")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"cookies":"`+server.Config.Cookies+`"`) || server.Config.Cookies == "a=1" {
+		t.Fatalf("saved settings: %d %s (the page shows the cookies the server kept)", w.Code, w.Body.String())
+	}
+	w = fetchPost(r, "/update_config", "default_pattern=%7B%7B.Nope")
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "default filename pattern") || w.Header().Get("Location") != "" {
+		t.Fatalf("refused settings: %d %q (the reason must be in the body)", w.Code, w.Body.String())
+	}
+	w = fetchPost(r, "/stop_channel/chaturbate__a", "")
+	if w.Code != http.StatusNoContent || w.Body.Len() != 0 || len(fm.stopped) != 1 {
+		t.Fatalf("delete: %d %q %v", w.Code, w.Body.String(), fm.stopped)
+	}
+	if w = postForm(r, "/stop_channel/chaturbate__b", ""); w.Code != http.StatusFound {
+		t.Fatalf("a plain form post still redirects, got %d", w.Code)
+	}
+}
+
+func TestCardOfOneChannelInTheLayoutOfTheCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldMgr := server.Manager
+	server.Manager = &fakeManager{infos: []*entity.ChannelInfo{{ChannelID: "chaturbate__q", Username: "q", Site: "chaturbate", SortKey: "q chaturbate", Rank: 2, GlobalConfig: &entity.Config{}}}}
+	t.Cleanup(func() { server.Manager = oldMgr })
+	r := gin.New()
+	if err := LoadHTMLFromEmbedFS(r, view.FS, "templates/index.html", "templates/channel_info.html"); err != nil {
+		t.Fatal(err)
+	}
+	r.GET("/card/:channelID", Card)
+	r.GET("/api/channels", ChannelIDs)
+
+	get := func(path, cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	w := get("/card/chaturbate__q", "dvr-view=grid")
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, `class="channel-box`) || !strings.Contains(body, `sse-swap="chaturbate__q-info"`) ||
+		!strings.Contains(body, `class="view-grid"`) || strings.Contains(body, `class="view-expanded"`) {
+		t.Fatalf("card: %d %s", w.Code, body)
+	}
+	if body := get("/card/chaturbate__q", "").Body.String(); !strings.Contains(body, `class="view-expanded"`) {
+		t.Fatal("without a cookie the card is drawn expanded")
+	}
+	if w := get("/card/chaturbate__nobody", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown channel: %d", w.Code)
+	}
+	if got := get("/api/channels", "").Body.String(); got != `["chaturbate__q"]` {
+		t.Fatalf("ids = %s", got)
 	}
 }

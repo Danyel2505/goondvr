@@ -624,6 +624,7 @@ func (m *Manager) CreateChannel(conf *entity.ChannelConfig, shouldSave bool) err
 
 	go ch.Resume(0)
 	m.kickPresence()
+	m.hub.publish(hubMessage{event: "channel-add", data: []byte(channelID)}) // open pages insert the card
 
 	if shouldSave {
 		if err := m.SaveConfig(); err != nil {
@@ -641,6 +642,7 @@ func (m *Manager) StopChannel(channelID string) error {
 	}
 	thing.(*channel.Channel).Stop()
 	m.Channels.Delete(channelID)
+	m.hub.publish(hubMessage{event: "channel-del", data: []byte(channelID)}) // open pages remove the card
 
 	if err := m.SaveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)

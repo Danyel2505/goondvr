@@ -31,6 +31,43 @@ func Index(c *gin.Context) {
 	})
 }
 
+// isFetch tells the requests the page makes in the background (it shows the
+// result itself) from plain form posts (which are answered with a redirect).
+func isFetch(c *gin.Context) bool { return c.GetHeader("X-Fetch") == "1" }
+
+// fail answers a refused request: the reason as text for the page, a bare status otherwise.
+func fail(c *gin.Context, code int, err error) {
+	if isFetch(c) {
+		c.String(code, "%v", err)
+		c.Abort()
+		return
+	}
+	c.AbortWithError(code, err)
+}
+
+// Card renders the card of one channel, for the page to insert without reloading.
+func Card(c *gin.Context) {
+	layout, _ := c.Cookie("dvr-view")
+	for _, info := range server.Manager.ChannelInfo() {
+		if info.ChannelID == c.Param("channelID") {
+			cp := *info
+			cp.ViewMode = view.Mode(layout)
+			c.HTML(http.StatusOK, "channel_box", &cp)
+			return
+		}
+	}
+	c.Status(http.StatusNotFound)
+}
+
+// ChannelIDs lists the channels, so that a page that lost its connection can add and remove cards.
+func ChannelIDs(c *gin.Context) {
+	ids := []string{}
+	for _, info := range server.Manager.ChannelInfo() {
+		ids = append(ids, info.ChannelID)
+	}
+	c.JSON(http.StatusOK, ids)
+}
+
 // CreateChannelRequest represents the request body for creating a channel.
 type CreateChannelRequest struct {
 	Username    string `form:"username" binding:"required"`
@@ -46,15 +83,16 @@ type CreateChannelRequest struct {
 func CreateChannel(c *gin.Context) {
 	var req *CreateChannelRequest
 	if err := c.Bind(&req); err != nil {
-		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("bind: %w", err))
+		fail(c, http.StatusBadRequest, fmt.Errorf("bind: %w", err))
 		return
 	}
 
 	siteName := entity.NormalizeSite(req.Site)
 
 	var errs []string
+	added := []string{}
 	for _, username := range strings.Split(req.Username, ",") {
-		if err := server.Manager.CreateChannel(&entity.ChannelConfig{
+		conf := &entity.ChannelConfig{
 			IsPaused:    false,
 			Username:    username,
 			Site:        siteName,
@@ -64,12 +102,19 @@ func CreateChannel(c *gin.Context) {
 			MaxDuration: req.MaxDuration,
 			MaxFilesize: req.MaxFilesize,
 			CreatedAt:   time.Now().Unix(),
-		}, true); err != nil {
+		}
+		if err := server.Manager.CreateChannel(conf, true); err != nil {
 			errs = append(errs, err.Error())
+		} else {
+			added = append(added, entity.ChannelID(conf.Site, conf.Username))
 		}
 	}
 	if len(errs) > 0 {
-		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("%s", strings.Join(errs, "; ")))
+		fail(c, http.StatusBadRequest, fmt.Errorf("%s", strings.Join(errs, "; ")))
+		return
+	}
+	if isFetch(c) {
+		c.JSON(http.StatusOK, gin.H{"added": added})
 		return
 	}
 	c.Redirect(http.StatusFound, "/")
@@ -165,6 +210,11 @@ func UpdateChannel(c *gin.Context) {
 func StopChannel(c *gin.Context) {
 	server.Manager.StopChannel(c.Param("channelID"))
 
+	if isFetch(c) { // the page removes the card itself
+		c.Status(http.StatusNoContent)
+		c.Writer.WriteHeaderNow()
+		return
+	}
 	c.Redirect(http.StatusFound, "/")
 }
 
@@ -330,7 +380,7 @@ type UpdateConfigRequest struct {
 func UpdateConfig(c *gin.Context) {
 	var req *UpdateConfigRequest
 	if err := c.Bind(&req); err != nil {
-		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("bind: %w", err))
+		fail(c, http.StatusBadRequest, fmt.Errorf("bind: %w", err))
 		return
 	}
 
@@ -408,7 +458,7 @@ func UpdateConfig(c *gin.Context) {
 	}
 	if pat := strings.TrimSpace(req.DefaultPattern); pat != "" {
 		if err := manager.ValidatePattern(pat); err != nil {
-			c.AbortWithError(http.StatusBadRequest, fmt.Errorf("default filename pattern: %w", err))
+			fail(c, http.StatusBadRequest, fmt.Errorf("default filename pattern: %w", err))
 			return
 		}
 		server.Config.Pattern = pat
@@ -420,11 +470,11 @@ func UpdateConfig(c *gin.Context) {
 		server.Config.MaxFilesize = *v
 	}
 	if err := manager.ValidateDetectURL(req.DetectLocalURL, false); err != nil {
-		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("detector on this computer: %w", err))
+		fail(c, http.StatusBadRequest, fmt.Errorf("detector on this computer: %w", err))
 		return
 	}
 	if err := manager.ValidateDetectURL(req.DetectColabURL, true); err != nil {
-		c.AbortWithError(http.StatusBadRequest, fmt.Errorf("detector on Colab: %w", err))
+		fail(c, http.StatusBadRequest, fmt.Errorf("detector on Colab: %w", err))
 		return
 	}
 	server.Config.DetectBackend = entity.NormalizeDetectBackend(req.DetectBackend)
@@ -434,7 +484,11 @@ func UpdateConfig(c *gin.Context) {
 	server.Manager.ResetPresence() // the list may have just been configured
 
 	if err := manager.SaveSettings(); err != nil {
-		c.AbortWithError(http.StatusInternalServerError, fmt.Errorf("save settings: %w", err))
+		fail(c, http.StatusInternalServerError, fmt.Errorf("save settings: %w", err))
+		return
+	}
+	if isFetch(c) { // the two fields the server rewrites (the cookies are merged into the saved ones)
+		c.JSON(http.StatusOK, gin.H{"cookies": server.Config.Cookies, "user_agent": server.Config.UserAgent})
 		return
 	}
 	c.Redirect(http.StatusFound, "/")

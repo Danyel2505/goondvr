@@ -105,6 +105,8 @@ func SetupViews(r *gin.Engine) {
 	r.POST("/pause_channel/:channelID", PauseChannel)
 	r.POST("/resume_channel/:channelID", ResumeChannel)
 	r.POST("/update_channel/:channelID", UpdateChannel)
+	r.GET("/card/:channelID", Card)
+	r.GET("/api/channels", ChannelIDs)
 	r.GET("/api/stats", Stats)
 	r.POST("/api/detect/models", DetectModels)
 	r.GET("/api/mobile", MobileStatus)

@@ -120,6 +120,11 @@
             .ct-btn.is-wait { background: #b7791f; border-color: #b7791f; color: #fff; }
             .ct-btn .ct-label { display: none; }
             .view-expanded .ct-btn .ct-label { display: inline; }
+            .form-error { display: none; margin: 0.75rem 1rem 0; color: #c0392b; font-size: 0.85rem; white-space: pre-wrap; }
+            .form-error.is-shown { display: block; }
+            #toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%) translateY(150%); max-width: min(90vw, 480px); padding: 0.6rem 1rem; border-radius: 8px; background: #2b2d33; color: #fff; font-size: 0.9rem; box-shadow: 0 6px 24px rgba(0,0,0,0.25); transition: transform 0.2s ease; z-index: 9999; pointer-events: none; }
+            #toast.is-shown { transform: translateX(-50%) translateY(0); }
+            #toast.is-error { background: #b3261e; }
             #cd-error { display: none; margin-top: 0.75rem; color: #c0392b; font-size: 0.85rem; }
             #cd-error.is-shown { display: block; }
 
@@ -238,32 +243,7 @@
             <div id="channels-list" class="ts-wrap is-vertical has-top-spaced-large" data-view="{{ .View }}" sse-connect="/updates?stream=updates">
                 {{ range .Channels }}
                 {{ if .SectionStart }}<div class="section-head" data-section="{{ .Rank }}"><span class="section-dot"></span><span class="section-title">{{ if eq .Rank 0 }}Recording{{ else if eq .Rank 1 }}On air · not recording{{ else if eq .Rank 2 }}Offline · still trying{{ else }}Offline · paused{{ end }}</span><span class="section-count"></span></div>{{ end }}
-                <div class="channel-box ts-box is-horizontal" data-rank="{{ .Rank }}" data-sort="{{ .SortKey }}">
-                    <!-- Info Section -->
-                    <div class="channel-info ts-content is-padded has-break-all" style="width: 400px; line-height: 1.45; padding-right: 0">
-                        <div sse-swap="{{ .ChannelID }}-thumb">
-                            {{ template "channel_thumb" (setViewMode . $.View) }}
-                        </div>
-                        <div sse-swap="{{ .ChannelID }}-info">
-                        {{ template "channel_details" (setViewMode . $.View) }}
-                        </div>
-                    </div>
-                    <!-- / Info Section -->
-
-                    <!-- Log Section -->
-                    <div class="channel-log ts-content is-padded" style="flex: 1; gap: 0.8rem; display: flex; flex-direction: column">
-                        <div class="ts-input" style="flex: 1">
-                            <textarea class="has-full-height" readonly sse-swap="{{ .ChannelID }}-log" style="scrollbar-width: thin">{{ range .Logs }}{{ . }}&NewLine;{{ end }}</textarea>
-                        </div>
-                        <div>
-                            <label class="ts-switch is-small" style="display: flex">
-                                <input type="checkbox" checked />
-                                Auto-Update & Scroll Logs
-                            </label>
-                        </div>
-                    </div>
-                    <!-- / Log Section -->
-                </div>
+                {{ template "channel_box" (setViewMode . $.View) }}
                 {{ end }}
             </div>
             <!-- / Channels -->
@@ -823,6 +803,7 @@
                         <!-- / Phone app (Android) -->
                     </div>
 
+                    <div class="form-error" role="alert"></div>
                     <div class="ts-divider"></div>
 
                     <div class="ts-content is-secondary is-horizontally-padded">
@@ -845,6 +826,8 @@
             </div>
         </dialog>
         <!-- / Settings Dialog -->
+
+        <div id="toast" role="status" aria-live="polite"></div>
 
         <!-- Create Dialog -->
         <dialog id="create-dialog" class="ts-modal" style="--width: 680px">
@@ -972,6 +955,7 @@
                         <!-- / Splitting Options -->
                     </div>
 
+                    <div class="form-error" role="alert"></div>
                     <div class="ts-divider"></div>
 
                     <div class="ts-content is-secondary is-horizontally-padded">
@@ -1238,6 +1222,12 @@
                 eventSource = es;
                 // The server renamed a channel (the site sent its old name to a new one): its card has a new id, so redraw the page.
                 es.addEventListener('renamed', function () { setTimeout(function () { location.reload(); }, 800); });
+                // A channel was added or removed (from this page, another one or the phone app).
+                es.addEventListener('channel-add', function (e) { addBox(e.data); });
+                es.addEventListener('channel-del', function (e) { const b = boxOf(e.data); if (b) dropBox(b); });
+                if (again) { // events may have been missed while it was disconnected
+                    es.addEventListener('open', function once() { es.removeEventListener('open', once); syncChannelSet(); });
+                }
                 return es;
             };
 
@@ -2113,17 +2103,166 @@
                 } catch (err) { /* offline: the next reconnect resyncs */ }
             }
 
+            // ---- Channels that come and go without reloading the page ---------------------
+            // The server announces them ("channel-add" / "channel-del"); the card of a new channel
+            // is asked for on its own (/card/<id>) and put in its place by the ordering code above.
+            function swapIdOf(box) {
+                const e = box.querySelector('[sse-swap$="-info"]');
+                const a = e ? e.getAttribute('sse-swap') : '';
+                return a ? a.slice(0, -5) : '';
+            }
+            function boxOf(id) {
+                const e = document.querySelector('[sse-swap="' + CSS.escape(id) + '-info"]');
+                return e ? e.closest('.channel-box') : null;
+            }
+            function boxFromHtml(html) {
+                const tpl = document.createElement('template');
+                tpl.innerHTML = html;
+                return tpl.content.querySelector('.channel-box');
+            }
+            // Gives every card of a freshly rendered copy the state it has there.
+            function applyFreshBox(fresh) {
+                fresh.querySelectorAll('[sse-swap]').forEach(function (src) {
+                    const id = src.getAttribute('sse-swap');
+                    const dst = document.querySelector('[sse-swap="' + CSS.escape(id) + '"]');
+                    if (dst) deliverCard(dst, id.endsWith('-log') ? src.value : src.innerHTML);
+                });
+            }
+            function showBox(fresh) {
+                const id = swapIdOf(fresh);
+                if (!id || boxOf(id)) return;
+                if (!channelsList) { location.reload(); return; } // the page showed "no channels" and has no list yet
+                const box = document.importNode(fresh, true);
+                box._shownRank = Number(box.dataset.rank);
+                const next = allBoxes().find(function (other) { return compareBoxes(box, other) < 0; }); // its place in the order, at once
+                channelsList.insertBefore(box, next || null);
+                syncSections();
+                htmx.process(box);
+                const d = box.querySelector('[data-q]');
+                if (d) readBoxMeta(box, escapeAttr(d.getAttribute('data-q') || ''), escapeAttr(d.getAttribute('data-tags') || ''));
+                initThumbSwitchers(box);
+                initMarquees(box);
+                scheduleMetaRefresh();
+                scheduleStats();
+            }
+            async function fetchBox(id) {
+                const resp = await fetch('/card/' + encodeURIComponent(id), { cache: 'no-store', headers: { 'X-Fetch': '1' } });
+                return resp.ok ? boxFromHtml(await resp.text()) : null;
+            }
+            async function addBox(id) {
+                if (!id || boxOf(id)) return;
+                try {
+                    const fresh = await fetchBox(id);
+                    if (!fresh) return; // already gone again
+                    showBox(fresh);
+                    // What the channel published between the moment the card was drawn and the moment it was on
+                    // the page was not delivered to it: look again a little later.
+                    [2000, 8000].forEach(function (ms) {
+                        setTimeout(async function () {
+                            try { const f = await fetchBox(id); if (f && boxOf(id)) applyFreshBox(f); } catch (e) { /* the next event brings it */ }
+                        }, ms);
+                    });
+                } catch (e) { /* offline: the reconnect brings the cards */ }
+            }
+            function dropBox(box) {
+                const id = swapIdOf(box);
+                const last = allBoxes().length <= 1;
+                box.querySelectorAll('[sse-swap]').forEach(function (e) { pendingCards.delete(e); });
+                thumbState.delete(id);
+                htmx.remove(box);
+                if (last) { location.reload(); return; } // nothing left: the page shows its "no channels" message
+                scheduleMetaRefresh();
+                scheduleStats();
+            }
+            // Adds the cards the page lacks and removes the ones whose channel is gone.
+            async function syncChannelSet() {
+                try {
+                    const resp = await fetch('/api/channels', { cache: 'no-store', headers: { 'X-Fetch': '1' } });
+                    if (!resp.ok) return;
+                    const ids = await resp.json();
+                    const want = new Set(ids);
+                    allBoxes().forEach(function (b) { if (!want.has(swapIdOf(b))) dropBox(b); });
+                    ids.forEach(function (id) { if (!boxOf(id)) addBox(id); });
+                } catch (e) { /* offline: the next reconnect tries again */ }
+            }
+
+            let toastTimer = 0;
+            function showToast(text, isError) {
+                const t = document.getElementById('toast');
+                if (!t) return;
+                t.textContent = text;
+                t.classList.toggle('is-error', !!isError);
+                t.classList.add('is-shown');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(function () { t.classList.remove('is-shown'); }, isError ? 6000 : 2500);
+            }
+
+            // Sends a dialog form in the background. On success `done(answer)` runs; a refusal is written in the dialog.
+            function postForm(form, done) {
+                const btn = form.querySelector('button[type=submit]');
+                const err = form.querySelector('.form-error');
+                if (err) err.classList.remove('is-shown');
+                if (btn) btn.disabled = true;
+                fetch(form.action, { method: 'POST', headers: { 'X-Fetch': '1' }, body: new URLSearchParams(new FormData(form)) })
+                    .then(function (res) {
+                        if (!res.ok) return res.text().then(function (t) { throw new Error(t || ('HTTP ' + res.status)); });
+                        return res.json().catch(function () { return {}; });
+                    })
+                    .then(done)
+                    .catch(function (e) {
+                        if (err) { err.textContent = e.message; err.classList.add('is-shown'); } else showToast(e.message, true);
+                    })
+                    .finally(function () { if (btn) btn.disabled = false; });
+            }
+
+            const createForm = document.querySelector('#create-dialog form');
+            if (createForm) createForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                postForm(createForm, function (answer) {
+                    createForm.elements.username.value = '';
+                    document.getElementById('create-dialog').close();
+                    (answer.added || []).forEach(addBox);
+                });
+            });
+
+            const settingsForm = document.querySelector('#settings-dialog form');
+            if (settingsForm) settingsForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                postForm(settingsForm, function (answer) {
+                    // what the server rewrote (the cookies are merged into the saved ones)
+                    if ('cookies' in answer) settingsForm.elements.cookies.value = answer.cookies;
+                    if ('user_agent' in answer) settingsForm.elements.user_agent.value = answer.user_agent;
+                    if (settingsForm.elements.browser_export) settingsForm.elements.browser_export.value = '';
+                    // the defaults of the channels added from now on
+                    [['default_resolution', 'resolution'], ['default_pattern', 'pattern'], ['default_max_duration', 'max_duration'], ['default_max_filesize', 'max_filesize']].forEach(function (p) {
+                        const from = settingsForm.elements[p[0]], to = createForm && createForm.elements[p[1]];
+                        if (from && to) to.value = from.value;
+                    });
+                    const fps = settingsForm.elements.default_framerate;
+                    if (fps && createForm) createForm.querySelectorAll('input[name=framerate]').forEach(function (r) { r.checked = r.value === fps.value; });
+                    document.getElementById('settings-dialog').close();
+                    showToast('Settings saved');
+                    scheduleStats();
+                });
+            });
+
             function handleDeleteSubmit(form, message) {
                 if (!confirm(message)) return false;
+                const box = form.closest('.channel-box');
                 const btn = form.querySelector('button[data-pending-label]');
                 if (btn) {
-                    if (!btn.dataset.originalLabel) {
-                        btn.dataset.originalLabel = btn.textContent.trim();
-                    }
+                    if (btn.dataset.originalHtml === undefined) btn.dataset.originalHtml = btn.innerHTML;
                     btn.textContent = btn.dataset.pendingLabel;
                     btn.disabled = true;
                 }
-                return true;
+                fetch(form.action, { method: 'POST', headers: { 'X-Fetch': '1' } }).then(function (res) {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    if (box && box.isConnected) dropBox(box); // (the server's announcement may have removed it already)
+                }).catch(function (e) {
+                    if (btn) restoreButton(btn);
+                    showToast('Could not delete the channel: ' + e.message, true);
+                });
+                return false;
             }
 
             // ---- Buttons of a card: copy link, settings -----------------------------
@@ -2726,3 +2865,32 @@
         </script>
     </body>
 </html>
+
+{{ define "channel_box" }}
+                <div class="channel-box ts-box is-horizontal" data-rank="{{ .Rank }}" data-sort="{{ .SortKey }}">
+                    <!-- Info Section -->
+                    <div class="channel-info ts-content is-padded has-break-all" style="width: 400px; line-height: 1.45; padding-right: 0">
+                        <div sse-swap="{{ .ChannelID }}-thumb">
+                            {{ template "channel_thumb" . }}
+                        </div>
+                        <div sse-swap="{{ .ChannelID }}-info">
+                        {{ template "channel_details" . }}
+                        </div>
+                    </div>
+                    <!-- / Info Section -->
+
+                    <!-- Log Section -->
+                    <div class="channel-log ts-content is-padded" style="flex: 1; gap: 0.8rem; display: flex; flex-direction: column">
+                        <div class="ts-input" style="flex: 1">
+                            <textarea class="has-full-height" readonly sse-swap="{{ .ChannelID }}-log" style="scrollbar-width: thin">{{ range .Logs }}{{ . }}&NewLine;{{ end }}</textarea>
+                        </div>
+                        <div>
+                            <label class="ts-switch is-small" style="display: flex">
+                                <input type="checkbox" checked />
+                                Auto-Update & Scroll Logs
+                            </label>
+                        </div>
+                    </div>
+                    <!-- / Log Section -->
+                </div>
+{{ end }}
