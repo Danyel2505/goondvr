@@ -62,7 +62,7 @@ func TestRenameKeepsTheSettingsAndBuildsTheHistory(t *testing.T) {
 	m, ch, _ := renameRig(t, nil, &entity.ChannelConfig{Username: "old", IsPaused: true, Resolution: 720, Framerate: 30, AutoRecord: true,
 		Detect: &entity.DetectConfig{Enabled: true, Model: "m", Labels: []string{"a"}}})
 	oldCh := ch["old"]
-	sub, _ := m.hub.subscribe(nil)
+	sub, _ := m.hub.subscribe(nil, 0)
 
 	if err := m.RenameChannel("chaturbate__old", "new1"); err != nil {
 		t.Fatal(err)
@@ -186,11 +186,11 @@ func TestRenameStepAsksAChannelTheSiteCouldNotFindWithoutWaiting(t *testing.T) {
 func TestTheCardShowsTheFormerNames(t *testing.T) {
 	info := &entity.ChannelInfo{ChannelID: "chaturbate__c", Username: "c", Site: "chaturbate", SiteDomain: "https://chaturbate.com/",
 		GlobalConfig: &entity.Config{}, NameHistory: []entity.NameChange{{From: "a", To: "b", At: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC).Unix()}, {From: "b", To: "c", At: time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC).Unix()}}}
-	msg, err := renderEvent(entity.EventUpdate, info)
+	msg, err := renderEvent(entity.EventUpdate, info, allViews)
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := string(msg.data)
+	html := msg.allText()
 	for _, want := range []string{
 		"Former names: a &rarr; b (2026-01-02) &middot; b &rarr; c (2026-03-04)", // expanded view
 		`title="Former names: a -> b (2026-01-02), b -> c (2026-03-04)"`,         // grid and collapsed views
@@ -201,8 +201,8 @@ func TestTheCardShowsTheFormerNames(t *testing.T) {
 		}
 	}
 	info.NameHistory = nil
-	msg, _ = renderEvent(entity.EventUpdate, info)
-	if strings.Contains(string(msg.data), "Former names") {
+	msg, _ = renderEvent(entity.EventUpdate, info, allViews)
+	if strings.Contains(msg.allText(), "Former names") {
 		t.Error("a channel that was never renamed shows a history")
 	}
 }

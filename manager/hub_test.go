@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/HeapOfChaos/goondvr/entity"
 )
 
 // sseReader reads the text/event-stream of a test connection.
@@ -71,7 +73,7 @@ func (s *sseReader) nextEvent(timeout time.Duration) string {
 	return ""
 }
 
-func newTestServer(t *testing.T, h *hub, snapshot func() []hubMessage) *httptest.Server {
+func newTestServer(t *testing.T, h *hub, snapshot func(int) []hubMessage) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.serve(w, r, snapshot) }))
 	t.Cleanup(srv.Close)
@@ -131,8 +133,8 @@ func TestKeepAliveDoesNotEndTheConnection(t *testing.T) {
 // One browser that stops reading must not block publishing nor starve the others.
 func TestSlowBrowserIsDroppedAndOthersKeepReceiving(t *testing.T) {
 	h := newHub()
-	slow, _ := h.subscribe(nil) // never read
-	good, _ := h.subscribe(nil)
+	slow, _ := h.subscribe(nil, 0) // never read
+	good, _ := h.subscribe(nil, 0)
 
 	got := make(chan int, 1)
 	go func() {
@@ -176,7 +178,7 @@ func TestSlowBrowserIsDroppedAndOthersKeepReceiving(t *testing.T) {
 // page (which was just rendered) does not.
 func TestSnapshotOnlyOnReconnect(t *testing.T) {
 	h := newHub()
-	snap := func() []hubMessage {
+	snap := func(int) []hubMessage {
 		return []hubMessage{{event: "chaturbate__a-info", data: []byte("A")}, {event: "chaturbate__b-info", data: []byte("B")}}
 	}
 	srv := newTestServer(t, h, snap)
@@ -209,7 +211,7 @@ func TestSnapshotLargerThanTheMinimumQueue(t *testing.T) {
 	for i := 0; i < 2000; i++ {
 		snap = append(snap, hubMessage{event: "e", data: []byte("x")})
 	}
-	sub, _ := h.subscribe(snap)
+	sub, _ := h.subscribe(snap, 0)
 	if len(sub.ch) != 2000 {
 		t.Fatalf("queued %d snapshot events, want 2000", len(sub.ch))
 	}
@@ -224,10 +226,79 @@ func TestSnapshotLargerThanTheMinimumQueue(t *testing.T) {
 // Events published while a browser is being served arrive after its snapshot.
 func TestLiveEventsComeAfterTheSnapshot(t *testing.T) {
 	h := newHub()
-	sub, _ := h.subscribe([]hubMessage{{event: "e", data: []byte("snapshot")}})
+	sub, _ := h.subscribe([]hubMessage{{event: "e", data: []byte("snapshot")}}, 0)
 	h.publish(hubMessage{event: "e", data: []byte("live")})
 	first, second := string(<-sub.ch), string(<-sub.ch)
 	if !strings.Contains(first, "snapshot") || !strings.Contains(second, "live") {
 		t.Fatalf("order wrong: %q then %q", first, second)
+	}
+}
+
+var allViews = viewSet{true, true, true}
+
+// allText is the markup of every rendered layout, for tests that check the
+// content of a card regardless of the layout.
+func (m hubMessage) allText() string {
+	var b strings.Builder
+	for _, d := range m.byView {
+		b.Write(d)
+	}
+	return b.String()
+}
+
+func TestEachBrowserGetsOnlyItsLayout(t *testing.T) {
+	h := newHub()
+	expanded, _ := h.subscribe(nil, 0)
+	grid, _ := h.subscribe(nil, 1)
+	collapsed, _ := h.subscribe(nil, 2)
+	if got := h.views(); got != (viewSet{true, true, true}) {
+		t.Fatalf("views = %v", got)
+	}
+
+	h.publish(hubMessage{event: "x-info", byView: [3][]byte{[]byte("E"), []byte("G"), nil}, has: viewSet{true, true, false}})
+	if f := string(<-expanded.ch); !strings.Contains(f, "data: E\n") || strings.Contains(f, "G") {
+		t.Fatalf("expanded got %q", f)
+	}
+	if f := string(<-grid.ch); !strings.Contains(f, "data: G\n") || strings.Contains(f, "E") {
+		t.Fatalf("grid got %q", f)
+	}
+	select {
+	case f := <-collapsed.ch:
+		t.Fatalf("a layout that was not rendered must get nothing (an empty card would wipe it), got %q", f)
+	default:
+	}
+
+	h.publish(hubMessage{event: "x-log", data: []byte("log")}) // not a card: everybody
+	for _, s := range []*hubSub{expanded, grid, collapsed} {
+		if f := string(<-s.ch); !strings.Contains(f, "data: log\n") {
+			t.Fatalf("log got %q", f)
+		}
+	}
+	h.unsubscribe(grid)
+	if got := h.views(); got != (viewSet{true, false, true}) {
+		t.Fatalf("views after a browser left = %v", got)
+	}
+}
+
+func TestOnlyTheWantedLayoutsAreRenderedAndEachCarriesTheSearchData(t *testing.T) {
+	info := &entity.ChannelInfo{ChannelID: "chaturbate__z", Username: "z", Site: "chaturbate", SiteDomain: "https://chaturbate.com/",
+		GlobalConfig: &entity.Config{}, Rank: 2, Tags: []string{"red"}}
+	msg, err := renderEvent(entity.EventUpdate, info, viewSet{false, true, false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.byView[0] != nil || msg.byView[2] != nil || !strings.Contains(string(msg.byView[1]), `class="view-grid"`) {
+		t.Fatalf("only the grid must be rendered: %q", msg.allText())
+	}
+	all, _ := renderEvent(entity.EventUpdate, info, allViews)
+	for i, d := range all.byView { // the filter and the ordering of the page read these from whichever layout is on screen
+		for _, want := range []string{`data-rank="2"`, `data-q="z `, `data-tags="|red|"`} {
+			if !strings.Contains(string(d), want) {
+				t.Errorf("layout %d lacks %s", i, want)
+			}
+		}
+	}
+	if th, _ := renderEvent(entity.EventThumb, info, viewSet{true, false, false}); th.byView[1] != nil || !strings.Contains(string(th.byView[0]), "view-expanded") {
+		t.Error("the thumbnail must follow the same rule")
 	}
 }

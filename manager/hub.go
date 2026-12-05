@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/HeapOfChaos/goondvr/router/view"
 )
 
 // A small Server-Sent Events hub for the dashboard.
@@ -44,15 +46,53 @@ const (
 // (A variable only so tests can shorten it.)
 var heartbeatInterval = 15 * time.Second
 
+// viewSet is a set of layouts of the channel list (indexes of view.Modes).
+type viewSet [len(view.Modes)]bool
+
+func (v viewSet) any() bool {
+	for _, on := range v {
+		if on {
+			return true
+		}
+	}
+	return false
+}
+
+func viewIndex(mode string) int {
+	m := view.Mode(mode)
+	for i, name := range view.Modes {
+		if name == m {
+			return i
+		}
+	}
+	return 0
+}
+
 // hubMessage is one named event, as sent to browsers.
+//
+// A card is drawn in three layouts but a browser shows one, so a card event
+// carries the markup of each wanted layout in byView (has says which were
+// rendered) and every browser gets only its own. Other events use data.
 type hubMessage struct {
-	event string
-	data  []byte
+	event  string
+	data   []byte
+	byView [len(view.Modes)][]byte
+	has    viewSet
+}
+
+// forView is the plain message one browser receives.
+func (m hubMessage) forView(v int) hubMessage {
+	if m.has.any() {
+		m.data = m.byView[v]
+		m.has = viewSet{}
+	}
+	return m
 }
 
 type hubSub struct {
 	ch      chan []byte   // wire frames waiting to be written
 	dropped chan struct{} // closed when the subscriber was removed for being too slow
+	view    int           // layout this browser shows
 }
 
 type hub struct {
@@ -89,14 +129,34 @@ func (h *hub) publish(m hubMessage) {
 	defer h.mu.Unlock()
 
 	h.lastID++
-	f := frame(h.lastID, m)
+	var frames [len(view.Modes)][]byte // one per layout, built when a browser needs it
 	for sub := range h.subs {
+		v := 0
+		if m.has.any() {
+			if !m.has[sub.view] {
+				continue // rendered when nobody showed this layout: it gets the next update
+			}
+			v = sub.view
+		}
+		if frames[v] == nil {
+			frames[v] = frame(h.lastID, m.forView(v))
+		}
 		select {
-		case sub.ch <- f:
+		case sub.ch <- frames[v]:
 		default:
 			h.dropLocked(sub) // too slow: it will reconnect and get a fresh snapshot
 		}
 	}
+}
+
+// views returns the layouts that at least one connected browser shows.
+func (h *hub) views() (v viewSet) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for sub := range h.subs {
+		v[sub.view] = true
+	}
+	return v
 }
 
 // comment sends an SSE comment line (ignored by EventSource) to every browser.
@@ -121,10 +181,10 @@ func (h *hub) dropLocked(sub *hubSub) {
 	}
 }
 
-// subscribe registers a browser. The snapshot (may be nil) is queued before any
-// live event, atomically with the registration, so the browser sees the state
-// first and every later change after it.
-func (h *hub) subscribe(snapshot []hubMessage) (*hubSub, uint64) {
+// subscribe registers a browser that shows layout number view. The snapshot (may
+// be nil) is queued before any live event, atomically with the registration, so
+// the browser sees the state first and every later change after it.
+func (h *hub) subscribe(snapshot []hubMessage, view int) (*hubSub, uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -132,7 +192,7 @@ func (h *hub) subscribe(snapshot []hubMessage) (*hubSub, uint64) {
 	if n := 2*len(snapshot) + hubMinQueue/2; n > size {
 		size = n // a big dashboard must fit its own snapshot
 	}
-	sub := &hubSub{ch: make(chan []byte, size), dropped: make(chan struct{})}
+	sub := &hubSub{ch: make(chan []byte, size), dropped: make(chan struct{}), view: view}
 	for _, m := range snapshot {
 		sub.ch <- frame(h.lastID, m)
 	}
@@ -154,8 +214,9 @@ func (h *hub) count() int {
 }
 
 // serve handles one browser connection until it goes away or is dropped.
-// snapshot is called only for reconnections (see the comment at the top).
-func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func() []hubMessage) {
+// snapshot is called only for reconnections (see the comment at the top); it
+// renders the cards in the layout the browser asked for with ?view=.
+func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view int) []hubMessage) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -168,11 +229,12 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func() []hu
 	hd.Set("Connection", "keep-alive")
 	hd.Set("X-Accel-Buffering", "no")
 
+	view := viewIndex(r.URL.Query().Get("view"))
 	var snap []hubMessage
 	if snapshot != nil && (r.Header.Get("Last-Event-ID") != "" || r.URL.Query().Get("resync") == "1") {
-		snap = snapshot()
+		snap = snapshot(view)
 	}
-	sub, id := h.subscribe(snap)
+	sub, id := h.subscribe(snap, view)
 	defer h.unsubscribe(sub)
 
 	rc := http.NewResponseController(w)

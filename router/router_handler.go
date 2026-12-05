@@ -9,6 +9,7 @@ import (
 	"github.com/HeapOfChaos/goondvr/entity"
 	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/manager"
+	"github.com/HeapOfChaos/goondvr/router/view"
 	"github.com/HeapOfChaos/goondvr/server"
 	"github.com/gin-gonic/gin"
 )
@@ -17,13 +18,16 @@ import (
 type IndexData struct {
 	Config   *entity.Config
 	Channels []*entity.ChannelInfo
+	View     string // layout of the channel list, remembered by the browser in a cookie
 }
 
 // Index renders the index page with channel information.
 func Index(c *gin.Context) {
+	layout, _ := c.Cookie("dvr-view")
 	c.HTML(200, "index.html", &IndexData{
 		Config:   server.Config,
 		Channels: server.Manager.ChannelInfo(),
+		View:     view.Mode(layout),
 	})
 }
 

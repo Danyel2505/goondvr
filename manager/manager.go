@@ -715,7 +715,11 @@ func (m *Manager) ChannelInfo() []*entity.ChannelInfo {
 // one browser tab got stuck. The result is always true (there is nothing to
 // retry); it is kept for the server.IManager interface.
 func (m *Manager) Publish(evt entity.Event, info *entity.ChannelInfo) bool {
-	msg, err := renderEvent(evt, info)
+	want := m.hub.views()
+	if !want.any() {
+		return true // nobody has the page open: nothing to draw (a new page renders the current state)
+	}
+	msg, err := renderEvent(evt, info, want)
 	if err != nil {
 		fmt.Println("Error executing template:", err)
 		return true // retrying would fail the same way
@@ -724,45 +728,51 @@ func (m *Manager) Publish(evt entity.Event, info *entity.ChannelInfo) bool {
 	return true
 }
 
-// renderEvent builds the SSE message of one kind of update for one channel.
-func renderEvent(evt entity.Event, info *entity.ChannelInfo) (hubMessage, error) {
+// renderEvent builds the SSE message of one kind of update for one channel; a
+// card is drawn only in the wanted layouts.
+func renderEvent(evt entity.Event, info *entity.ChannelInfo, want viewSet) (hubMessage, error) {
 	switch evt {
 	case entity.EventUpdate:
-		var b bytes.Buffer
-		for _, mode := range []string{"expanded", "grid", "collapsed"} {
-			if err := view.InfoTpl.ExecuteTemplate(&b, "channel_details", withViewMode(info, mode)); err != nil {
-				return hubMessage{}, err
-			}
-		}
-		return hubMessage{event: info.ChannelID + "-info", data: b.Bytes()}, nil
+		return renderCard(info.ChannelID+"-info", "channel_details", info, want)
 	case entity.EventThumb:
-		var b bytes.Buffer
-		for _, mode := range []string{"expanded", "grid", "collapsed"} {
-			if err := view.InfoTpl.ExecuteTemplate(&b, "channel_thumb", withViewMode(info, mode)); err != nil {
-				return hubMessage{}, err
-			}
-		}
-		return hubMessage{event: info.ChannelID + "-thumb", data: b.Bytes()}, nil
+		return renderCard(info.ChannelID+"-thumb", "channel_thumb", info, want)
 	case entity.EventLog:
 		return hubMessage{event: info.ChannelID + "-log", data: []byte(strings.Join(info.Logs, "\n"))}, nil
 	}
 	return hubMessage{}, fmt.Errorf("unknown event %q", evt)
 }
 
-// snapshot renders the current card, thumbnail and log of every channel. A
-// browser that reconnects receives it first, so whatever it missed while it was
-// disconnected (or too slow) is replaced by the current state.
-func (m *Manager) snapshot() []hubMessage {
+func renderCard(event, tpl string, info *entity.ChannelInfo, want viewSet) (hubMessage, error) {
+	msg := hubMessage{event: event, has: want}
+	for i, mode := range view.Modes {
+		if !want[i] {
+			continue
+		}
+		var b bytes.Buffer
+		if err := view.InfoTpl.ExecuteTemplate(&b, tpl, withViewMode(info, mode)); err != nil {
+			return hubMessage{}, err
+		}
+		msg.byView[i] = b.Bytes()
+	}
+	return msg, nil
+}
+
+// snapshot renders the current card, thumbnail and log of every channel in one
+// layout. A browser that reconnects receives it first, so whatever it missed
+// while it was disconnected (or too slow) is replaced by the current state.
+func (m *Manager) snapshot(v int) []hubMessage {
+	var want viewSet
+	want[v] = true
 	var msgs []hubMessage
 	m.Channels.Range(func(_, value any) bool {
 		info := value.(*channel.Channel).ExportInfo()
 		for _, evt := range []entity.Event{entity.EventUpdate, entity.EventThumb, entity.EventLog} {
-			msg, err := renderEvent(evt, info)
+			msg, err := renderEvent(evt, info, want)
 			if err != nil {
 				fmt.Println("Error executing template:", err)
 				break
 			}
-			msgs = append(msgs, msg)
+			msgs = append(msgs, msg.forView(v))
 		}
 		return true
 	})

@@ -235,21 +235,17 @@
             {{ else }}
 
             <!-- Channels -->
-            <div id="channels-list" class="ts-wrap is-vertical has-top-spaced-large" sse-connect="/updates?stream=updates">
+            <div id="channels-list" class="ts-wrap is-vertical has-top-spaced-large" data-view="{{ .View }}" sse-connect="/updates?stream=updates">
                 {{ range .Channels }}
                 {{ if .SectionStart }}<div class="section-head" data-section="{{ .Rank }}"><span class="section-dot"></span><span class="section-title">{{ if eq .Rank 0 }}Recording{{ else if eq .Rank 1 }}On air · not recording{{ else if eq .Rank 2 }}Offline · still trying{{ else }}Offline · paused{{ end }}</span><span class="section-count"></span></div>{{ end }}
                 <div class="channel-box ts-box is-horizontal" data-rank="{{ .Rank }}" data-sort="{{ .SortKey }}">
                     <!-- Info Section -->
                     <div class="channel-info ts-content is-padded has-break-all" style="width: 400px; line-height: 1.45; padding-right: 0">
                         <div sse-swap="{{ .ChannelID }}-thumb">
-                            {{ template "channel_thumb" (setViewMode . "expanded") }}
-                            {{ template "channel_thumb" (setViewMode . "grid") }}
-                            {{ template "channel_thumb" (setViewMode . "collapsed") }}
+                            {{ template "channel_thumb" (setViewMode . $.View) }}
                         </div>
                         <div sse-swap="{{ .ChannelID }}-info">
-                        {{ template "channel_details" (setViewMode . "expanded") }}
-                        {{ template "channel_details" (setViewMode . "grid") }}
-                        {{ template "channel_details" (setViewMode . "collapsed") }}
+                        {{ template "channel_details" (setViewMode . $.View) }}
                         </div>
                     </div>
                     <!-- / Info Section -->
@@ -1225,21 +1221,29 @@
             // ?resync=1, because events published meanwhile were not received. (The
             // browser's own automatic reconnect is recognised by the server through
             // the Last-Event-ID header.)
+            //
+            // Every channel is drawn in three layouts (expanded / grid / collapsed) but
+            // only one is on screen, so the server renders and sends only that one:
+            // the page asks for it with ?view= (and a cookie, for the next page load).
+            // renderedView is the layout the cards on this page contain.
+            const listAtLoad = document.getElementById('channels-list');
+            let renderedView = (listAtLoad && listAtLoad.dataset.view) || 'expanded';
+            let viewEpoch = 0; // grows with every change of layout: cards drawn before it are redrawn whole
+            let eventSource = null;
             let sseConnections = 0;
             htmx.createEventSource = function (url) {
                 const again = sseConnections++ > 0;
-                const target = again ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'resync=1' : url;
+                const target = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'view=' + renderedView + (again ? '&resync=1' : '');
                 const es = new EventSource(target, { withCredentials: true });
+                eventSource = es;
                 // The server renamed a channel (the site sent its old name to a new one): its card has a new id, so redraw the page.
                 es.addEventListener('renamed', function () { setTimeout(function () { location.reload(); }, 800); });
                 return es;
             };
 
-            // View currently on screen. Every channel is rendered three times
-            // (expanded / grid / collapsed) but only one copy is ever visible, so
-            // thumbnails, marquees and logs are only maintained for that one.
-            // setView() catches the others up when they become visible.
-            let currentView = 'expanded';
+            // View currently on screen. The page only contains the cards of that
+            // layout (see renderedView); changeLayout() fetches the others on demand.
+            let currentView = renderedView;
 
             function readStored(key) {
                 try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -1590,6 +1594,7 @@
                 const list = document.getElementById('channels-list');
                 if (list) list.setAttribute('data-view', view);
                 writeStored('dvr-view', view);
+                try { document.cookie = 'dvr-view=' + view + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) { /* cookies off: the page asks again with ?view= */ }
                 ['expanded', 'grid', 'collapsed'].forEach(function(v) {
                     const btn = document.getElementById('view-btn-' + v);
                     if (btn) {
@@ -1602,10 +1607,27 @@
                         }
                     }
                 });
+                if (view !== renderedView) { changeLayout(view); return; }
                 // Cards of the view that just became visible were not updated while hidden.
                 flushVisibleCards();
                 initThumbSwitchers();
                 initMarquees();
+            }
+
+            // The cards on the page hold another layout: ask the server for the cards in
+            // the new one (a fresh copy of the page, as resyncCards does) and make the
+            // event stream send that layout from now on. No page reload.
+            function changeLayout(view) {
+                renderedView = view;
+                viewEpoch++;
+                pendingCards.clear();
+                resyncCards(true);
+                if (eventSource) { // the htmx extension opens it again by itself, through the code above
+                    const old = eventSource;
+                    eventSource = null;
+                    old.close();
+                    if (old.onerror) old.onerror(new Event('error'));
+                }
             }
 
 
@@ -1757,6 +1779,13 @@
             function applyCardUpdate(elt, data) {
                 const id = elt.getAttribute('sse-swap') || '';
                 if (id.endsWith('-log')) { writeLog(elt, data); return; }
+                if ((elt._epoch || 0) !== viewEpoch) { // drawn in another layout: replace it whole
+                    elt._epoch = viewEpoch;
+                    elt.innerHTML = data;
+                    htmx.process(elt);
+                    if (id.endsWith('-thumb')) initThumbSwitchers(elt); else { scheduleStats(); initMarquees(elt); }
+                    return;
+                }
                 if (id.endsWith('-thumb') &&
                     thumbSignatureOfHtml(data) === thumbSignature(elt.querySelectorAll('.img-switcher'))) {
                     return; // same pictures as before (typical after a reconnect): leave the cards alone
@@ -1776,6 +1805,8 @@
             // seen, remembered otherwise.
             function deliverCard(elt, data) {
                 const id = elt.getAttribute('sse-swap') || '';
+                // An update drawn for another layout (sent just before the change of layout): ignore it.
+                if (!id.endsWith('-log') && data.slice(0, 400).indexOf('class="view-' + renderedView + '"') < 0) return;
                 elt._updatedAt = Date.now(); // lets watchPendingButton know that the server reported this card
                 if (id.endsWith('-info')) { noteRank(elt, data); noteMeta(elt, data); } // the card may have to change place or filter, seen or not
                 if (id.endsWith('-log')) {
@@ -2065,8 +2096,8 @@
             // Brings every card up to date from a freshly rendered copy of the page.
             // Used as a safety net only; the event stream does this normally.
             let lastResyncAt = 0;
-            async function resyncCards() {
-                if (Date.now() - lastResyncAt < 3000) return;
+            async function resyncCards(force) {
+                if (!force && Date.now() - lastResyncAt < 3000) return;
                 lastResyncAt = Date.now();
                 try {
                     const resp = await fetch('/', { cache: 'no-store', headers: { 'Accept': 'text/html' } });

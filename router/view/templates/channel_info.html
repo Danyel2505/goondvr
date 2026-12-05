@@ -44,11 +44,12 @@
 {{ end }}
 {{ end }}
 
+{{ define "card_meta" }}data-rank="{{ .Rank }}" data-q="{{ .Username }} {{ range .NameHistory }}{{ .From }} {{ end }}{{ .RoomTitle }} {{ .Site }}{{ range .Tags }} {{ . }}{{ end }}" data-tags="|{{ range .Tags }}{{ . }}|{{ end }}"{{ end }}
 {{ define "name_hist_title" }}{{ with .NameHistory }} title="Former names: {{ range $i, $n := . }}{{ if $i }}, {{ end }}{{ $n.From }} -> {{ $n.To }} ({{ $n.Date }}){{ end }}"{{ end }}{{ end }}
 {{ define "channel_details" }}
 {{ if eq .ViewMode "expanded" }}
 <!-- Expanded View -->
-<div class="view-expanded" data-rank="{{ .Rank }}" data-q="{{ .Username }} {{ range .NameHistory }}{{ .From }} {{ end }}{{ .RoomTitle }} {{ .Site }}{{ range .Tags }} {{ . }}{{ end }}" data-tags="|{{ range .Tags }}{{ . }}|{{ end }}">
+<div class="view-expanded" {{ template "card_meta" . }}>
     <!-- Header -->
     <div class="ts-grid is-middle-aligned has-top-spaced-small">
         <div class="column is-fluid">
@@ -166,7 +167,7 @@
 </div>
 {{ else if eq .ViewMode "grid" }}
 <!-- Grid View -->
-<div class="view-grid">
+<div class="view-grid" {{ template "card_meta" . }}>
     <div style="padding:0.65rem 0.75rem 0.75rem">
         <div class="ts-grid is-middle-aligned">
             <div class="column is-fluid">
@@ -212,7 +213,7 @@
 </div>
 {{ else if eq .ViewMode "collapsed" }}
 <!-- Collapsed View -->
-<div class="view-collapsed">
+<div class="view-collapsed" {{ template "card_meta" . }}>
     <div class="collapsed-name">
         <strong{{ template "name_hist_title" . }}>{{ .Username }}</strong>
         {{ if and .IsOnline (not .IsPaused) }}<span class="ts-badge is-small is-start-spaced">REC</span>

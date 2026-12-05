@@ -36,6 +36,20 @@ func init() {
 	}
 }
 
+// Modes are the layouts of the channel list. Each browser shows one of them and
+// is sent the markup of that one only.
+var Modes = [...]string{"expanded", "grid", "collapsed"}
+
+// Mode returns s when it names a layout, the default layout otherwise.
+func Mode(s string) string {
+	for _, m := range Modes {
+		if m == s {
+			return s
+		}
+	}
+	return Modes[0]
+}
+
 // Pct shows a fraction as a percentage (0.6 -> 60).
 func Pct(f float64) int { return int(math.Round(f * 100)) }
 
