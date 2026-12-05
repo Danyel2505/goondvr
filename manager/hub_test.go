@@ -234,7 +234,20 @@ func TestLiveEventsComeAfterTheSnapshot(t *testing.T) {
 	}
 }
 
-var allViews = viewSet{true, true, true}
+// Variants are language*3+layout: 0..2 are the English layouts, 3..5 the Spanish ones.
+var allViews = func() (v viewSet) {
+	for i := range v {
+		v[i] = true
+	}
+	return v
+}()
+
+func vs(on ...int) (v viewSet) {
+	for _, i := range on {
+		v[i] = true
+	}
+	return v
+}
 
 // allText is the markup of every rendered layout, for tests that check the
 // content of a card regardless of the layout.
@@ -251,11 +264,11 @@ func TestEachBrowserGetsOnlyItsLayout(t *testing.T) {
 	expanded, _ := h.subscribe(nil, 0)
 	grid, _ := h.subscribe(nil, 1)
 	collapsed, _ := h.subscribe(nil, 2)
-	if got := h.views(); got != (viewSet{true, true, true}) {
+	if got := h.views(); got != vs(0, 1, 2) {
 		t.Fatalf("views = %v", got)
 	}
 
-	h.publish(hubMessage{event: "x-info", byView: [3][]byte{[]byte("E"), []byte("G"), nil}, has: viewSet{true, true, false}})
+	h.publish(hubMessage{event: "x-info", byView: [6][]byte{[]byte("E"), []byte("G")}, has: vs(0, 1)})
 	if f := string(<-expanded.ch); !strings.Contains(f, "data: E\n") || strings.Contains(f, "G") {
 		t.Fatalf("expanded got %q", f)
 	}
@@ -275,7 +288,7 @@ func TestEachBrowserGetsOnlyItsLayout(t *testing.T) {
 		}
 	}
 	h.unsubscribe(grid)
-	if got := h.views(); got != (viewSet{true, false, true}) {
+	if got := h.views(); got != vs(0, 2) {
 		t.Fatalf("views after a browser left = %v", got)
 	}
 }
@@ -283,7 +296,7 @@ func TestEachBrowserGetsOnlyItsLayout(t *testing.T) {
 func TestOnlyTheWantedLayoutsAreRenderedAndEachCarriesTheSearchData(t *testing.T) {
 	info := &entity.ChannelInfo{ChannelID: "chaturbate__z", Username: "z", Site: "chaturbate", SiteDomain: "https://chaturbate.com/",
 		GlobalConfig: &entity.Config{}, Rank: 2, Tags: []string{"red"}}
-	msg, err := renderEvent(entity.EventUpdate, info, viewSet{false, true, false})
+	msg, err := renderEvent(entity.EventUpdate, info, vs(1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +311,32 @@ func TestOnlyTheWantedLayoutsAreRenderedAndEachCarriesTheSearchData(t *testing.T
 			}
 		}
 	}
-	if th, _ := renderEvent(entity.EventThumb, info, viewSet{true, false, false}); th.byView[1] != nil || !strings.Contains(string(th.byView[0]), "view-expanded") {
+	if th, _ := renderEvent(entity.EventThumb, info, vs(0)); th.byView[1] != nil || !strings.Contains(string(th.byView[0]), "view-expanded") {
 		t.Error("the thumbnail must follow the same rule")
+	}
+}
+
+func TestSpanishCardsAreRenderedForSpanishBrowsersOnly(t *testing.T) {
+	info := &entity.ChannelInfo{ChannelID: "chaturbate__z", Username: "z", Site: "chaturbate", SiteDomain: "https://chaturbate.com/", GlobalConfig: &entity.Config{}}
+	both, err := renderEvent(entity.EventUpdate, info, vs(0, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if en, es := string(both.byView[0]), string(both.byView[3]); !strings.Contains(en, "Channel URL") || strings.Contains(en, "URL del canal") ||
+		!strings.Contains(es, "URL del canal") || strings.Contains(es, "Channel URL") {
+		t.Fatalf("languages mixed up:\n%s\n----\n%s", en, es)
+	}
+}
+
+func TestOnlyBrowsersOfTheSameLanguageShareFrames(t *testing.T) {
+	h := newHub()
+	en, _ := h.subscribe(nil, 0)
+	es, _ := h.subscribe(nil, 3)
+	h.publish(hubMessage{event: "x-info", byView: [6][]byte{[]byte("hello"), nil, nil, []byte("hola")}, has: vs(0, 3)})
+	if f := string(<-en.ch); !strings.Contains(f, "data: hello") || strings.Contains(f, "hola") {
+		t.Fatalf("english browser got %q", f)
+	}
+	if f := string(<-es.ch); !strings.Contains(f, "data: hola") || strings.Contains(f, "hello") {
+		t.Fatalf("spanish browser got %q", f)
 	}
 }

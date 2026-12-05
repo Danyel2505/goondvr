@@ -292,7 +292,7 @@ func TestCardsCarryTheCopyAutoAndSettingsButtons(t *testing.T) {
 	_, _, ch := autoRig(t, &entity.ChannelConfig{Username: "alice", IsPaused: true, Pattern: `videos/"q"/{{.Username}}`, Resolution: 720, Framerate: 30, MaxFilesize: 500, MaxDuration: 20})
 	a := ch["alice"]
 	render := func() string {
-		msg, err := renderEvent(entity.EventUpdate, a.ExportInfo(), allViews)
+		msg, err := renderEvent(entity.EventUpdate, a.ExportInfo(), vs(0, 1, 2))
 		if err != nil {
 			t.Fatal(err)
 		}

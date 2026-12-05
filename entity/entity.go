@@ -187,8 +187,9 @@ func ChannelID(site, username string) string {
 type ChannelInfo struct {
 	ChannelID        string
 	ViewMode         string
-	IsOnline         bool // recording (connected to the stream)
-	IsAvailable      bool // broadcasting right now, whether or not it is being recorded
+	Lang             string // language of the page the card is drawn for ("en", "es")
+	IsOnline         bool   // recording (connected to the stream)
+	IsAvailable      bool   // broadcasting right now, whether or not it is being recorded
 	IsPaused         bool
 	Rank             int    // section of the list: 0 recording, 1 on air but not recording, 2 off air but still trying (not paused), 3 off air and paused
 	SectionStart     bool   // first card of its section in the list being rendered (the page puts the section header before it)

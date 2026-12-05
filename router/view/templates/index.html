@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="is-secondary">
+<html lang="{{ if eq .Lang "es" }}es-419{{ else }}en{{ end }}" data-lang="{{ .Lang }}" class="is-secondary">
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -140,6 +140,8 @@
             .section-head[data-section="3"] { --section-color: #8b8d98; }
 
             /* View toggle active state */
+            /* translated labels are longer: let them wrap instead of ending in "…" */
+            .ts-control > .label { white-space: normal; text-overflow: clip; overflow: visible; word-break: normal; overflow-wrap: anywhere; line-height: 1.4; padding-top: 0.5rem; }
             .view-toggle-btn.is-active { background: var(--ts-gray-800) !important; color: var(--ts-white) !important; }
         </style>
     </head>
@@ -155,7 +157,7 @@
                     <div class="ts-header is-huge is-uppercased is-heavy has-leading-small">GoondVR</div>
                     <div class="ts-meta">
                         <div class="item">
-                            <span class="ts-text is-description is-bold">VERSION {{ .Config.Version }}</span>
+                            <span class="ts-text is-description is-bold">{{ t $.Lang "VERSION" }} {{ .Config.Version }}</span>
                         </div>
                     </div>
                 </div>
@@ -166,32 +168,38 @@
             <div id="top-bar">
                 <div class="ts-wrap is-middle-aligned is-compact" style="gap: 0.5rem 0.75rem">
                     <div class="ts-button-group is-small">
-                        <button id="view-btn-expanded" class="ts-button view-toggle-btn is-outlined" onclick="setView('expanded')" title="Expanded view">
+                        <button id="view-btn-expanded" class="ts-button view-toggle-btn is-outlined" onclick="setView('expanded')" title="{{ t $.Lang "Expanded view" }}">
                             <span class="ts-icon is-table-columns-icon"></span>
                         </button>
-                        <button id="view-btn-grid" class="ts-button view-toggle-btn is-outlined" onclick="setView('grid')" title="Grid view">
+                        <button id="view-btn-grid" class="ts-button view-toggle-btn is-outlined" onclick="setView('grid')" title="{{ t $.Lang "Grid view" }}">
                             <span class="ts-icon is-grip-icon"></span>
                         </button>
-                        <button id="view-btn-collapsed" class="ts-button view-toggle-btn is-outlined" onclick="setView('collapsed')" title="Collapsed view">
+                        <button id="view-btn-collapsed" class="ts-button view-toggle-btn is-outlined" onclick="setView('collapsed')" title="{{ t $.Lang "Collapsed view" }}">
                             <span class="ts-icon is-bars-icon"></span>
                         </button>
                     </div>
-                    <label class="ts-switch is-small" title="Hide the pictures of every channel (nothing is downloaded while they are hidden)">
+                    <label class="ts-switch is-small" title="{{ t $.Lang "Hide the pictures of every channel (nothing is downloaded while they are hidden)" }}">
                         <input type="checkbox" id="hide-images-switch" />
-                        Hide images
+                        {{ t $.Lang "Hide images" }}
                     </label>
                     <div style="flex: 1"></div>
-                    <button id="filters-btn" class="ts-button is-small is-start-icon is-outlined" type="button" title="Search and filter channels">
+                    <div class="ts-select is-small">
+                        <select id="lang-select" aria-label="Language / Idioma" title="Language / Idioma">
+                            <option value="en"{{ if ne .Lang "es" }} selected{{ end }}>English</option>
+                            <option value="es"{{ if eq .Lang "es" }} selected{{ end }}>Español</option>
+                        </select>
+                    </div>
+                    <button id="filters-btn" class="ts-button is-small is-start-icon is-outlined" type="button" title="{{ t $.Lang "Search and filter channels" }}">
                         <span class="ts-icon is-filter-icon"></span>
-                        Filters<span id="filters-badge" class="ts-badge is-small is-start-spaced" style="display:none"></span>
+                        {{ t $.Lang "Filters" }}<span id="filters-badge" class="ts-badge is-small is-start-spaced" style="display:none"></span>
                     </button>
                     <button class="ts-button is-start-icon is-outlined" data-dialog="settings-dialog">
                         <span class="ts-icon is-gear-icon"></span>
-                        Settings
+                        {{ t $.Lang "Settings" }}
                     </button>
                     <button class="ts-button is-start-icon" data-dialog="create-dialog">
                         <span class="ts-icon is-plus-icon"></span>
-                        Add Channel
+                        {{ t $.Lang "Add Channel" }}
                     </button>
                 </div>
             <div id="stats-bar" class="ts-meta has-top-spaced-small" style="display:none; flex-wrap:wrap; gap: 0 1.2rem; align-items: center;">
@@ -211,7 +219,7 @@
                     <span id="stat-rec-dot" style="display:inline-block; width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,0.35); margin-right:0.35rem; vertical-align:middle;"></span>
                     <span id="stat-recording" class="ts-text is-description is-bold"></span>
                 </div>
-                <div class="item" id="stat-presence-item" style="display:none; align-items: center; gap: 0.3rem;" title="How the app knows which channels are on the air (works with this page closed)">
+                <div class="item" id="stat-presence-item" style="display:none; align-items: center; gap: 0.3rem;" title="{{ t $.Lang "How the app knows which channels are on the air (works with this page closed)" }}">
                     <span class="ts-icon is-tower-broadcast-icon"></span>
                     <span id="stat-presence" class="ts-text is-description is-bold"></span>
                 </div>
@@ -227,12 +235,12 @@
             <div class="ts-divider has-vertically-spaced-large"></div>
             <div class="ts-blankslate">
                 <span class="ts-icon is-eye-low-vision-icon"></span>
-                <div class="header">No channels are currently recording</div>
-                <div class="description">Add a new Chaturbate channel to start recording.</div>
+                <div class="header">{{ t $.Lang "No channels are currently recording" }}</div>
+                <div class="description">{{ t $.Lang "Add a new Chaturbate channel to start recording." }}</div>
                 <div class="action">
                     <button class="ts-button is-start-icon" data-dialog="create-dialog">
                         <span class="ts-icon is-plus-icon"></span>
-                        Add Channel
+                        {{ t $.Lang "Add Channel" }}
                     </button>
                 </div>
             </div>
@@ -242,8 +250,8 @@
             <!-- Channels -->
             <div id="channels-list" class="ts-wrap is-vertical has-top-spaced-large" data-view="{{ .View }}" sse-connect="/updates?stream=updates">
                 {{ range .Channels }}
-                {{ if .SectionStart }}<div class="section-head" data-section="{{ .Rank }}"><span class="section-dot"></span><span class="section-title">{{ if eq .Rank 0 }}Recording{{ else if eq .Rank 1 }}On air · not recording{{ else if eq .Rank 2 }}Offline · still trying{{ else }}Offline · paused{{ end }}</span><span class="section-count"></span></div>{{ end }}
-                {{ template "channel_box" (setViewMode . $.View) }}
+                {{ if .SectionStart }}<div class="section-head" data-section="{{ .Rank }}"><span class="section-dot"></span><span class="section-title">{{ if eq .Rank 0 }}{{ t $.Lang "Recording" }}{{ else if eq .Rank 1 }}{{ t $.Lang "On air · not recording" }}{{ else if eq .Rank 2 }}{{ t $.Lang "Offline · still trying" }}{{ else }}{{ t $.Lang "Offline · paused" }}{{ end }}</span><span class="section-count"></span></div>{{ end }}
+                {{ template "channel_box" (setViewMode . $.Lang $.View) }}
                 {{ end }}
             </div>
             <!-- / Channels -->
@@ -252,37 +260,37 @@
         <!-- / Main Section -->
         </div>
         <!-- Search and filters (right side; a drawer on narrow screens) -->
-        <aside id="side-panel" aria-label="Search and filters">
+        <aside id="side-panel" aria-label="{{ t $.Lang "Search and filters" }}">
             <div class="ts-content is-padded is-secondary" style="border-radius: 6px">
                 <div class="ts-input is-start-icon is-fluid">
                     <span class="ts-icon is-magnifying-glass-icon"></span>
-                    <input id="search-input" type="search" placeholder="Search channels or tags…" autocomplete="off" spellcheck="false" />
+                    <input id="search-input" type="search" placeholder="{{ t $.Lang "Search channels or tags…" }}" autocomplete="off" spellcheck="false" />
                 </div>
                 <div id="search-summary" class="ts-text is-description is-small has-top-spaced-small"></div>
                 <label class="ts-checkbox is-small has-top-spaced-small">
                     <input type="checkbox" id="only-air" />
-                    On air or recording only
+                    {{ t $.Lang "On air or recording only" }}
                 </label>
 
                 <div class="ts-divider has-vertically-spaced"></div>
 
                 <div class="ts-grid is-middle-aligned">
-                    <div class="column is-fluid"><span class="ts-text is-bold is-small is-uppercased">Tags</span></div>
+                    <div class="column is-fluid"><span class="ts-text is-bold is-small is-uppercased">{{ t $.Lang "Tags" }}</span></div>
                     <div class="column">
-                        <div class="ts-button-group is-small is-segmented" id="tag-mode" title="A channel must have all of the selected tags, or any of them">
-                            <button type="button" class="ts-button is-small is-start-icon is-active" data-mode="all">All</button>
-                            <button type="button" class="ts-button is-small is-outlined" data-mode="any">Any</button>
+                        <div class="ts-button-group is-small is-segmented" id="tag-mode" title="{{ t $.Lang "A channel must have all of the selected tags, or any of them" }}">
+                            <button type="button" class="ts-button is-small is-start-icon is-active" data-mode="all">{{ t $.Lang "All" }}</button>
+                            <button type="button" class="ts-button is-small is-outlined" data-mode="any">{{ t $.Lang "Any" }}</button>
                         </div>
                     </div>
                 </div>
                 <div class="ts-input is-small has-top-spaced-small">
-                    <input id="tag-search" type="search" placeholder="Filter tags…" autocomplete="off" spellcheck="false" />
+                    <input id="tag-search" type="search" placeholder="{{ t $.Lang "Filter tags…" }}" autocomplete="off" spellcheck="false" />
                 </div>
                 <div id="tag-list" class="has-top-spaced-small"></div>
-                <div id="tag-empty" class="ts-text is-description is-small has-top-spaced-small" style="display:none">No tags yet: they appear once a channel has been seen on the air.</div>
+                <div id="tag-empty" class="ts-text is-description is-small has-top-spaced-small" style="display:none">{{ t $.Lang "No tags yet: they appear once a channel has been seen on the air." }}</div>
 
                 <div class="ts-divider has-vertically-spaced"></div>
-                <button id="filters-clear" type="button" class="ts-button is-small is-outlined is-fluid">Clear search and filters</button>
+                <button id="filters-clear" type="button" class="ts-button is-small is-outlined is-fluid">{{ t $.Lang "Clear search and filters" }}</button>
             </div>
         </aside>
         </div>
@@ -296,7 +304,7 @@
                     <div class="ts-content is-horizontally-padded is-secondary">
                         <div class="ts-grid">
                             <div class="column is-fluid">
-                                <div class="ts-header">Settings</div>
+                                <div class="ts-header">{{ t $.Lang "Settings" }}</div>
                             </div>
                             <div class="column">
                                 <button type="reset" class="ts-close is-rounded is-large is-secondary" data-dialog="settings-dialog"></button>
@@ -306,114 +314,114 @@
 
                     <div class="ts-divider"></div>
 
-                    <div class="settings-tabs" role="tablist" aria-label="Settings categories" data-tabs="settings">
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="connection" aria-controls="sp-connection" aria-selected="true">Connection</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="channels" aria-controls="sp-channels" aria-selected="false" tabindex="-1">Channels</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="sp-detection" aria-selected="false" tabindex="-1">Image detection</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="files" aria-controls="sp-files" aria-selected="false" tabindex="-1">Files</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="notifications" aria-controls="sp-notifications" aria-selected="false" tabindex="-1">Notifications</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="mobile" aria-controls="sp-mobile" aria-selected="false" tabindex="-1">Mobile</button>
+                    <div class="settings-tabs" role="tablist" aria-label="{{ t $.Lang "Settings categories" }}" data-tabs="settings">
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="connection" aria-controls="sp-connection" aria-selected="true">{{ t $.Lang "Connection" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="channels" aria-controls="sp-channels" aria-selected="false" tabindex="-1">{{ t $.Lang "Channels" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="sp-detection" aria-selected="false" tabindex="-1">{{ t $.Lang "Image detection" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="files" aria-controls="sp-files" aria-selected="false" tabindex="-1">{{ t $.Lang "Files" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="notifications" aria-controls="sp-notifications" aria-selected="false" tabindex="-1">{{ t $.Lang "Notifications" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="mobile" aria-controls="sp-mobile" aria-selected="false" tabindex="-1">{{ t $.Lang "Mobile" }}</button>
                     </div>
 
                     <div class="ts-content is-vertically-padded">
                         <div class="settings-pane" role="tabpanel" id="sp-connection" data-pane="connection">
                         <!-- Browser Import -->
                         <div class="ts-control is-wide">
-                            <div class="label">Browser Import</div>
+                            <div class="label">{{ t $.Lang "Browser Import" }}</div>
                             <div class="content">
                                 <div class="ts-input">
-                                    <textarea name="browser_export" rows="6" placeholder="Paste Firefox 'Copy as cURL' here to auto-import cookies and User-Agent"></textarea>
+                                    <textarea name="browser_export" rows="6" placeholder="{{ t $.Lang "Paste Firefox 'Copy as cURL' here to auto-import cookies and User-Agent" }}"></textarea>
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">Recommended for quick updates: paste a fresh Firefox <code>Copy as cURL</code> request for <code>chatvideocontext</code> or <code>biocontext</code>, then save. The app will extract the cookie jar and User-Agent automatically, and it skips room-specific <code>tbu_*</code> cookies.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Recommended for quick updates: paste a fresh Firefox" }} <code>{{ t $.Lang "Copy as cURL" }}</code> {{ t $.Lang "request for" }} <code>chatvideocontext</code> {{ t $.Lang "or" }} <code>biocontext</code>{{ t $.Lang ", then save. The app will extract the cookie jar and User-Agent automatically, and it skips room-specific" }} <code>tbu_*</code>{{ t $.Lang "cookies." }}</div>
                             </div>
                         </div>
                         <!-- / Browser Import -->
 
                         <!-- Cookies -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Cookies</div>
+                            <div class="label">{{ t $.Lang "Cookies" }}</div>
                             <div class="content">
                                 <div class="ts-input">
-                                    <textarea name="cookies" rows="7" placeholder="Paste the full browser Cookie header or a semicolon-separated cookie string">{{ .Config.Cookies }}</textarea>
+                                    <textarea name="cookies" rows="7" placeholder="{{ t $.Lang "Paste the full browser Cookie header or a semicolon-separated cookie string" }}">{{ .Config.Cookies }}</textarea>
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">Paste the full cookie string from your browser when values rotate. Raw <code>Cookie:</code> lines are accepted and persisted in <code>conf/settings.json</code>. If you paste only <code>cf_clearance=...</code>, the app updates that cookie while keeping the rest of the stored cookie jar. Room-specific <code>tbu_*</code> cookies are dropped automatically. See <a class="ts-text is-link" href="https://github.com/teacat/goondvr/?tab=readme-ov-file#-cookies--user-agent" target="_blank">README</a> for details.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Paste the full cookie string from your browser when values rotate. Raw" }} <code>Cookie:</code> {{ t $.Lang "lines are accepted and persisted in" }} <code>conf/settings.json</code>{{ t $.Lang ". If you paste only" }} <code>cf_clearance=...</code>{{ t $.Lang ", the app updates that cookie while keeping the rest of the stored cookie jar. Room-specific" }} <code>tbu_*</code> {{ t $.Lang "cookies are dropped automatically. See" }} <a class="ts-text is-link" href="https://github.com/teacat/goondvr/?tab=readme-ov-file#-cookies--user-agent" target="_blank">README</a> {{ t $.Lang "for details." }}</div>
                             </div>
                         </div>
                         <!-- / Cookies -->
 
                         <!-- User Agent -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">User Agent</div>
+                            <div class="label">{{ t $.Lang "User Agent" }}</div>
                             <div class="content">
                                 <div class="ts-input">
                                     <textarea name="user_agent" rows="5">{{ .Config.UserAgent }}</textarea>
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">User-Agent can be found using tools like <a class="ts-text is-link" href="https://www.whatismybrowser.com/detect/what-is-my-user-agent/" target="_blank">WhatIsMyBrowser</a>.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "User-Agent can be found using tools like" }} <a class="ts-text is-link" href="https://www.whatismybrowser.com/detect/what-is-my-user-agent/" target="_blank">WhatIsMyBrowser</a>.</div>
                             </div>
                         </div>
                         <!-- / User Agent -->
 
                         <!-- Browser Fetch -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Browser Fallback</div>
+                            <div class="label">{{ t $.Lang "Browser Fallback" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Mode</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Mode" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select name="browser_mode">
-                                                    <option value="off" {{ if eq .Config.BrowserMode "off" }}selected{{ end }}>Off</option>
-                                                    <option value="local" {{ if eq .Config.BrowserMode "local" }}selected{{ end }}>Local Chromium</option>
-                                                    <option value="remote" {{ if eq .Config.BrowserMode "remote" }}selected{{ end }}>Remote Helper</option>
+                                                    <option value="off" {{ if eq .Config.BrowserMode "off" }}selected{{ end }}>{{ t $.Lang "Off" }}</option>
+                                                    <option value="local" {{ if eq .Config.BrowserMode "local" }}selected{{ end }}>{{ t $.Lang "Local Chromium" }}</option>
+                                                    <option value="remote" {{ if eq .Config.BrowserMode "remote" }}selected{{ end }}>{{ t $.Lang "Remote Helper" }}</option>
                                                 </select>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Browser Path</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Browser Path" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="browser_path" value="{{ .Config.BrowserPath }}" placeholder="chromium" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Profile Directory</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Profile Directory" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="browser_profile_dir" value="{{ .Config.BrowserProfileDir }}" placeholder="./conf/browser-profile" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Helper URL</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Helper URL" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="browser_helper_url" value="{{ .Config.BrowserHelperURL }}" placeholder="http://vm-host:8091" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Helper Token</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Helper Token" }}</div>
                                             <div class="ts-input has-top-spaced-small">
-                                                <input type="text" name="browser_helper_token" value="{{ .Config.BrowserHelperToken }}" placeholder="optional bearer token" />
+                                                <input type="text" name="browser_helper_token" value="{{ .Config.BrowserHelperToken }}" placeholder="{{ t $.Lang "optional bearer token" }}" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Debug Port</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Debug Port" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="number" name="browser_debug_port" value="{{ .Config.BrowserDebugPort }}" placeholder="9222" min="1" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Bootstrap URL</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Bootstrap URL" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="browser_bootstrap_url" value="{{ .Config.BrowserBootstrapURL }}" placeholder="https://chaturbate.com/" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Bootstrap Visible Browser</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Bootstrap Visible Browser" }}</div>
                                             <label class="ts-checkbox has-top-spaced-small">
                                                 <input type="checkbox" name="browser_bootstrap" {{ if .Config.BrowserBootstrap }}checked{{ end }} />
-                                                Open Chromium with this profile when helper mode starts
+                                                {{ t $.Lang "Open Chromium with this profile when helper mode starts" }}
                                             </label>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Use <code>local</code> to reuse a persistent Chromium profile on the same machine after you have manually passed Cloudflare once. Use <code>remote</code> to call a helper running on another machine, such as your Ubuntu VM. In helper mode, enabling bootstrap opens a visible Chromium window automatically so you can solve Cloudflare with the same shared profile.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Use" }} <code>{{ t $.Lang "local" }}</code> {{ t $.Lang "to reuse a persistent Chromium profile on the same machine after you have manually passed Cloudflare once. Use" }} <code>{{ t $.Lang "remote" }}</code> {{ t $.Lang "to call a helper running on another machine, such as your Ubuntu VM. In helper mode, enabling bootstrap opens a visible Chromium window automatically so you can solve Cloudflare with the same shared profile." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -423,31 +431,31 @@
                         <div class="settings-pane" role="tabpanel" id="sp-channels" data-pane="channels" hidden>
                         <!-- Detection of the channels on the air -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">On-air detection</div>
+                            <div class="label">{{ t $.Lang "On-air detection" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Chaturbate affiliate ID</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Chaturbate affiliate ID" }}</div>
                                             <div class="ts-input has-top-spaced-small">
-                                                <input type="text" name="presence_campaign" value="{{ .Config.PresenceCampaign }}" placeholder="your campaign / wm id" />
+                                                <input type="text" name="presence_campaign" value="{{ .Config.PresenceCampaign }}" placeholder="{{ t $.Lang "your campaign / wm id" }}" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Check every</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Check every" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="presence_interval" value="{{ if .Config.PresenceInterval }}{{ .Config.PresenceInterval }}{{ end }}" placeholder="60" min="20" max="3600" />
-                                                <span class="label">sec</span>
+                                                <span class="label">{{ t $.Lang "sec" }}</span>
                                             </div>
                                         </div>
                                         <div class="column" style="grid-column: 1 / -1">
-                                            <div class="ts-text is-bold">Custom list address (advanced)</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Custom list address (advanced)" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="presence_list_url" value="{{ .Config.PresenceListURL }}" placeholder="https://… (a siren users_online_endpoint)" />
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">The app always knows which channels are on the air, even with this page closed. Main method: one request to the list of rooms on the air (like <a class="ts-text is-link" href="https://github.com/bcmk/siren" target="_blank">siren</a>), which needs your free Chaturbate affiliate ID. Without it, or if it fails, a backup method asks about each paused channel, a few at a time.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "The app always knows which channels are on the air, even with this page closed. Main method: one request to the list of rooms on the air (like" }} <a class="ts-text is-link" href="https://github.com/bcmk/siren" target="_blank">siren</a>{{ t $.Lang "), which needs your free Chaturbate affiliate ID. Without it, or if it fails, a backup method asks about each paused channel, a few at a time." }}</div>
                                     <div id="presence-status" class="ts-text is-description has-top-spaced-small"></div>
                                 </div>
                             </div>
@@ -456,12 +464,12 @@
 
                         <!-- Defaults of new channels -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">New channel defaults</div>
+                            <div class="label">{{ t $.Lang "New channel defaults" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Resolution</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Resolution" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select name="default_resolution">
                                                     <option value="2160" {{ if eq .Config.Resolution 2160 }}selected{{ end }}>4K</option>
@@ -475,36 +483,36 @@
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Framerate</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Framerate" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select name="default_framerate">
-                                                    <option value="60" {{ if eq .Config.Framerate 60 }}selected{{ end }}>60 FPS (or lower)</option>
-                                                    <option value="30" {{ if eq .Config.Framerate 30 }}selected{{ end }}>30 FPS</option>
+                                                    <option value="60" {{ if eq .Config.Framerate 60 }}selected{{ end }}>{{ t $.Lang "60 FPS (or lower)" }}</option>
+                                                    <option value="30" {{ if eq .Config.Framerate 30 }}selected{{ end }}>{{ t $.Lang "30 FPS" }}</option>
                                                 </select>
                                             </div>
                                         </div>
                                         <div class="column" style="grid-column: 1 / -1">
-                                            <div class="ts-text is-bold">Filename pattern</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Filename pattern" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="default_pattern" value="{{ .Config.Pattern }}" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max filesize</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max filesize" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="default_max_filesize" value="{{ .Config.MaxFilesize }}" min="0" />
                                                 <span class="label">MB</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max duration</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max duration" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="default_max_duration" value="{{ .Config.MaxDuration }}" min="0" />
                                                 <span class="label">Min(s)</span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Every channel you add from now on starts with these values (the Add Channel form is filled in with them). Each channel can change them afterwards with the gear button on its card.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Every channel you add from now on starts with these values (the Add Channel form is filled in with them). Each channel can change them afterwards with the gear button on its card." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -512,15 +520,15 @@
 
                         <!-- Automatic recording -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Automatic recording</div>
+                            <div class="label">{{ t $.Lang "Automatic recording" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
-                                    <div class="ts-text is-bold">Keep at least this much free disk space</div>
+                                    <div class="ts-text is-bold">{{ t $.Lang "Keep at least this much free disk space" }}</div>
                                     <div class="ts-input is-end-labeled has-top-spaced-small" style="max-width: 16rem">
                                         <input type="number" name="auto_min_free_gb" value="{{ .Config.AutoMinFreeGB }}" min="1" />
                                         <span class="label">GB</span>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Channels with "record automatically" turned on (button on each card; off by default) start recording by themselves when they go on the air. With the disk check enabled for a channel, it does not start while the recording disk has less free space than this.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Channels with \"record automatically\" turned on (button on each card; off by default) start recording by themselves when they go on the air. With the disk check enabled for a channel, it does not start while the recording disk has less free space than this." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -530,39 +538,39 @@
                         <div class="settings-pane" role="tabpanel" id="sp-detection" data-pane="detection" hidden>
                         <!-- Image detection -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Image detection</div>
+                            <div class="label">{{ t $.Lang "Image detection" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
-                                    <div class="ts-text is-bold">Where the detector runs</div>
+                                    <div class="ts-text is-bold">{{ t $.Lang "Where the detector runs" }}</div>
                                     <div class="ts-wrap is-compact is-vertical has-top-spaced-small">
-                                        <label class="ts-radio"><input type="radio" name="detect_backend" value="local" {{ if ne .Config.DetectBackend "colab" }}checked{{ end }} /> On this computer (CPU, or the GPU if it is faster)</label>
-                                        <label class="ts-radio"><input type="radio" name="detect_backend" value="colab" {{ if eq .Config.DetectBackend "colab" }}checked{{ end }} /> On Google Colab</label>
+                                        <label class="ts-radio"><input type="radio" name="detect_backend" value="local" {{ if ne .Config.DetectBackend "colab" }}checked{{ end }} /> {{ t $.Lang "On this computer (CPU, or the GPU if it is faster)" }}</label>
+                                        <label class="ts-radio"><input type="radio" name="detect_backend" value="colab" {{ if eq .Config.DetectBackend "colab" }}checked{{ end }} /> {{ t $.Lang "On Google Colab" }}</label>
                                     </div>
                                     <div class="ts-grid is-relaxed is-2-columns has-top-spaced">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Address on this computer</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Address on this computer" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="detect_local_url" value="{{ .Config.DetectLocalURL }}" placeholder="http://127.0.0.1:8099" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Address of the Colab notebook</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Address of the Colab notebook" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="detect_colab_url" value="{{ .Config.DetectColabURL }}" placeholder="https://….trycloudflare.com" />
                                             </div>
                                         </div>
                                         <div class="column" style="grid-column: 1 / -1">
-                                            <div class="ts-text is-bold">Token</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Token" }}</div>
                                             <div class="ts-input has-top-spaced-small">
-                                                <input type="password" name="detect_token" value="{{ .Config.DetectToken }}" placeholder="the one the detector (or the notebook) prints" autocomplete="off" />
+                                                <input type="password" name="detect_token" value="{{ .Config.DetectToken }}" placeholder="{{ t $.Lang "the one the detector (or the notebook) prints" }}" autocomplete="off" />
                                             </div>
                                         </div>
                                     </div>
                                     <div class="ts-wrap has-top-spaced">
-                                        <button type="button" id="detect-test" class="ts-button is-outlined is-secondary">Test connection</button>
+                                        <button type="button" id="detect-test" class="ts-button is-outlined is-secondary">{{ t $.Lang "Test connection" }}</button>
                                     </div>
                                     <div id="detect-test-result" class="ts-text is-description has-top-spaced-small"></div>
-                                    <div class="ts-text is-description has-top-spaced">Off for every channel until you turn it on in its own settings (gear button). The detector is a small separate program (folder <code>detector</code>, see <code>docs/MANUAL_DETECCION.md</code> for every setting and <code>docs/GUIA_DETECCION.md</code> to install and train). It looks at pictures of the channels you choose and can hold the recording back until something you trained it for shows up, and cut clips of those moments. With Colab, the pictures travel to Google's servers.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Off for every channel until you turn it on in its own settings (gear button). The detector is a small separate program (folder" }} <code>detector</code>{{ t $.Lang ", see" }} <code>docs/MANUAL_DETECCION.md</code> {{ t $.Lang "for every setting and" }} <code>docs/GUIA_DETECCION.md</code> {{ t $.Lang "to install and train). It looks at pictures of the channels you choose and can hold the recording back until something you trained it for shows up, and cut clips of those moments. With Colab, the pictures travel to Google's servers." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -572,34 +580,34 @@
                         <div class="settings-pane" role="tabpanel" id="sp-files" data-pane="files" hidden>
                         <!-- Completed Directory -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Completed Directory</div>
+                            <div class="label">{{ t $.Lang "Completed Directory" }}</div>
                             <div class="content">
                                 <div class="ts-input">
                                     <input type="text" name="completed_dir" value="{{ .Config.CompletedDir }}" placeholder="videos/completed" />
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">Closed recordings are moved here after finalization. Leave blank to use a `completed` folder inside the recording directory.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Closed recordings are moved here after finalization. Leave blank to use a `completed` folder inside the recording directory." }}</div>
                             </div>
                         </div>
                         <!-- / Completed Directory -->
 
                         <!-- FFmpeg Finalization -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Recording Finalization</div>
+                            <div class="label">{{ t $.Lang "Recording Finalization" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Mode</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Mode" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select name="finalize_mode">
-                                                    <option value="none" {{ if eq .Config.FinalizeMode "none" }}selected{{ end }}>None</option>
+                                                    <option value="none" {{ if eq .Config.FinalizeMode "none" }}selected{{ end }}>{{ t $.Lang "None" }}</option>
                                                     <option value="remux" {{ if eq .Config.FinalizeMode "remux" }}selected{{ end }}>Remux</option>
-                                                    <option value="transcode" {{ if eq .Config.FinalizeMode "transcode" }}selected{{ end }}>Transcode</option>
+                                                    <option value="transcode" {{ if eq .Config.FinalizeMode "transcode" }}selected{{ end }}>{{ t $.Lang "Transcode" }}</option>
                                                 </select>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Container</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Container" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select name="ffmpeg_container">
                                                     <option value="mp4" {{ if eq .Config.FFmpegContainer "mp4" }}selected{{ end }}>MP4</option>
@@ -608,7 +616,7 @@
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Encoder</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Encoder" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="ffmpeg_encoder" value="{{ .Config.FFmpegEncoder }}" placeholder="libx264" list="ffmpeg-encoder-suggestions" />
                                                 <datalist id="ffmpeg-encoder-suggestions">
@@ -620,23 +628,23 @@
                                                     <option value="h264_vaapi"></option>
                                                 </datalist>
                                             </div>
-                                            <div class="ts-text is-description has-top-spaced-small">Common values: `libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`, `h264_qsv`, `h264_vaapi`.</div>
+                                            <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Common values: `libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`, `h264_qsv`, `h264_vaapi`." }}</div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Quality</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Quality" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="ffmpeg_quality" value="{{ .Config.FFmpegQuality }}" min="1" />
                                                 <span class="label">CRF/CQ</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Preset</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Preset" }}</div>
                                             <div class="ts-input has-top-spaced-small">
                                                 <input type="text" name="ffmpeg_preset" value="{{ .Config.FFmpegPreset }}" placeholder="medium" />
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">`remux` and `transcode` require `ffmpeg` to be installed. Hardware encoders like `h264_nvenc`, `hevc_nvenc`, `h264_qsv`, and `h264_vaapi` need compatible GPU/device access; if the encoder is unavailable, finalization will fail and the original recording will be kept.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "`remux` and `transcode` require `ffmpeg` to be installed. Hardware encoders like `h264_nvenc`, `hevc_nvenc`, `h264_qsv`, and `h264_vaapi` need compatible GPU/device access; if the encoder is unavailable, finalization will fail and the original recording will be kept." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -657,7 +665,7 @@
                             <div class="label">ntfy Topic</div>
                             <div class="content">
                                 <div class="ts-input">
-                                    <input type="text" name="ntfy_topic" value="{{ .Config.NtfyTopic }}" placeholder="my-dvr-alerts" />
+                                    <input type="text" name="ntfy_topic" value="{{ .Config.NtfyTopic }}" placeholder="{{ t $.Lang "my-dvr-alerts" }}" />
                                 </div>
                             </div>
                         </div>
@@ -665,7 +673,7 @@
                             <div class="label">ntfy Token</div>
                             <div class="content">
                                 <div class="ts-input">
-                                    <input type="password" name="ntfy_token" value="{{ .Config.NtfyToken }}" placeholder="Bearer token" />
+                                    <input type="password" name="ntfy_token" value="{{ .Config.NtfyToken }}" placeholder="{{ t $.Lang "Bearer token" }}" />
                                 </div>
                             </div>
                         </div>
@@ -673,7 +681,7 @@
 
                         <!-- Discord -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Discord Webhook</div>
+                            <div class="label">{{ t $.Lang "Discord Webhook" }}</div>
                             <div class="content">
                                 <div class="ts-input">
                                     <input type="url" name="discord_webhook_url" value="{{ .Config.DiscordWebhookURL }}" placeholder="https://discord.com/api/webhooks/..." />
@@ -684,19 +692,19 @@
 
                         <!-- Thresholds -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Thresholds &amp; Cooldowns</div>
+                            <div class="label">{{ t $.Lang "Thresholds &amp; Cooldowns" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Disk Warning %</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Disk Warning %" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="disk_warning_percent" value="{{ .Config.DiskWarningPercent }}" min="1" max="99" />
                                                 <span class="label">%</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Disk Critical %</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Disk Critical %" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="disk_critical_percent" value="{{ .Config.DiskCriticalPercent }}" min="1" max="100" />
                                                 <span class="label">%</span>
@@ -706,25 +714,25 @@
                                             <div class="ts-text is-bold">CF Channel Alerts</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="cf_channel_threshold" value="{{ .Config.CFChannelThreshold }}" min="1" />
-                                                <span class="label">blocks</span>
+                                                <span class="label">{{ t $.Lang "blocks" }}</span>
                                             </div>
                                         </div>
                                         <div class="column">
                                             <div class="ts-text is-bold">CF Global Alerts</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="cf_global_threshold" value="{{ .Config.CFGlobalThreshold }}" min="1" />
-                                                <span class="label">channels</span>
+                                                <span class="label">{{ t $.Lang "channels" }}</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Alert Cooldown</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Alert Cooldown" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="notify_cooldown_hours" value="{{ .Config.NotifyCooldownHours }}" min="0" />
-                                                <span class="label">hrs</span>
+                                                <span class="label">{{ t $.Lang "hrs" }}</span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Disk checks run every 5 min. CF thresholds trigger alerts after consecutive blocks per channel or simultaneous blocks across channels.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Disk checks run every 5 min. CF thresholds trigger alerts after consecutive blocks per channel or simultaneous blocks across channels." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -732,11 +740,11 @@
 
                         <!-- Stream Online Toggle -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Stream Alerts</div>
+                            <div class="label">{{ t $.Lang "Stream Alerts" }}</div>
                             <div class="content is-padded">
                                 <label class="ts-switch">
                                     <input type="checkbox" name="notify_stream_online" value="true" {{ if .Config.NotifyStreamOnline }}checked{{ end }} />
-                                    Notify when a channel goes live
+                                    {{ t $.Lang "Notify when a channel goes live" }}
                                 </label>
                             </div>
                         </div>
@@ -745,58 +753,58 @@
                         <!-- Phone app (Android): no field has a name, so nothing here is sent with the Save button -->
                         <div class="settings-pane" role="tabpanel" id="sp-mobile" data-pane="mobile" hidden>
                             <div class="ts-control is-wide">
-                                <div class="label">Phone app (Android)</div>
+                                <div class="label">{{ t $.Lang "Phone app (Android)" }}</div>
                                 <div class="content">
-                                    <label class="ts-switch"><input type="checkbox" id="sm-enabled" /> Allow the Android app to connect to this PC</label>
-                                    <div class="ts-text is-description has-top-spaced-small">See the channels and their pictures, pause, resume, add channels and change settings from your phone. The connection is encrypted and every phone must be paired with a one-time link. Install <b>Tailscale</b> on this PC and on the phone to reach it from anywhere without opening any port on your router. Guide (Spanish): <code>docs/MANUAL_MOVIL.md</code>.</div>
-                                    <div id="sm-warn" class="ts-text is-description has-top-spaced-small" hidden>The web page of this PC has no password: anyone on your network could pair a phone. Start the program with <code>--admin-username</code> and <code>--admin-password</code>.</div>
+                                    <label class="ts-switch"><input type="checkbox" id="sm-enabled" /> {{ t $.Lang "Allow the Android app to connect to this PC" }}</label>
+                                    <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "See the channels and their pictures, pause, resume, add channels and change settings from your phone. The connection is encrypted and every phone must be paired with a one-time link. Install" }} <b>Tailscale</b> {{ t $.Lang "on this PC and on the phone to reach it from anywhere without opening any port on your router. Guide (Spanish):" }} <code>docs/MANUAL_MOVIL.md</code>.</div>
+                                    <div id="sm-warn" class="ts-text is-description has-top-spaced-small" hidden>{{ t $.Lang "The web page of this PC has no password: anyone on your network could pair a phone. Start the program with" }} <code>--admin-username</code> {{ t $.Lang "and" }} <code>--admin-password</code>.</div>
                                 </div>
                             </div>
                             <div class="ts-control is-wide has-top-spaced-large">
-                                <div class="label">Who can connect</div>
+                                <div class="label">{{ t $.Lang "Who can connect" }}</div>
                                 <div class="content">
                                     <div class="ts-select">
                                         <select id="sm-allow">
-                                            <option value="tailscale">Tailscale and this PC only (recommended)</option>
-                                            <option value="local">Also my local network</option>
-                                            <option value="any">Any address (only if you opened the port on purpose)</option>
+                                            <option value="tailscale">{{ t $.Lang "Tailscale and this PC only (recommended)" }}</option>
+                                            <option value="local">{{ t $.Lang "Also my local network" }}</option>
+                                            <option value="any">{{ t $.Lang "Any address (only if you opened the port on purpose)" }}</option>
                                         </select>
                                     </div>
                                 </div>
                             </div>
                             <div class="ts-control is-wide has-top-spaced-large">
-                                <div class="label">Port and name</div>
+                                <div class="label">{{ t $.Lang "Port and name" }}</div>
                                 <div class="content">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Port</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Port" }}</div>
                                             <div class="ts-input has-top-spaced-small"><input type="number" id="sm-port" min="1024" max="65535" placeholder="8443" /></div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Name of this PC in the app</div>
-                                            <div class="ts-input has-top-spaced-small"><input type="text" id="sm-name" maxlength="40" placeholder="(the computer's name)" /></div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Name of this PC in the app" }}</div>
+                                            <div class="ts-input has-top-spaced-small"><input type="text" id="sm-name" maxlength="40" placeholder="{{ t $.Lang "(the computer's name)" }}" /></div>
                                         </div>
                                     </div>
-                                    <button type="button" class="ts-button is-small has-top-spaced" id="sm-apply">Apply</button>
+                                    <button type="button" class="ts-button is-small has-top-spaced" id="sm-apply">{{ t $.Lang "Apply" }}</button>
                                     <span id="sm-msg" class="ts-text is-small has-start-spaced"></span>
                                 </div>
                             </div>
                             <div class="ts-control is-wide has-top-spaced-large">
-                                <div class="label">Pair a phone</div>
+                                <div class="label">{{ t $.Lang "Pair a phone" }}</div>
                                 <div class="content">
-                                    <div class="ts-text is-description is-small">Choose the address the phone will use (the Tailscale one starts with 100.), create the link, send it to your phone (a message to yourself works) and open it there with the app installed. It works once and expires in 10 minutes.</div>
-                                    <div class="ts-input has-top-spaced-small"><input type="text" id="sm-host" list="sm-hosts" placeholder="Address of this PC" autocomplete="off" /></div>
+                                    <div class="ts-text is-description is-small">{{ t $.Lang "Choose the address the phone will use (the Tailscale one starts with 100.), create the link, send it to your phone (a message to yourself works) and open it there with the app installed. It works once and expires in 10 minutes." }}</div>
+                                    <div class="ts-input has-top-spaced-small"><input type="text" id="sm-host" list="sm-hosts" placeholder="{{ t $.Lang "Address of this PC" }}" autocomplete="off" /></div>
                                     <datalist id="sm-hosts"></datalist>
-                                    <button type="button" class="ts-button is-small has-top-spaced-small" id="sm-pair">Create pairing link</button>
+                                    <button type="button" class="ts-button is-small has-top-spaced-small" id="sm-pair">{{ t $.Lang "Create pairing link" }}</button>
                                     <div id="sm-link-box" hidden>
                                         <div class="ts-input has-top-spaced-small"><input type="text" id="sm-link" readonly /></div>
-                                        <button type="button" class="ts-button is-small is-outlined has-top-spaced-small" id="sm-copy">Copy</button>
+                                        <button type="button" class="ts-button is-small is-outlined has-top-spaced-small" id="sm-copy">{{ t $.Lang "Copy" }}</button>
                                         <span id="sm-code" class="ts-text is-small has-start-spaced"></span>
                                     </div>
                                 </div>
                             </div>
                             <div class="ts-control is-wide has-top-spaced-large">
-                                <div class="label">Paired phones</div>
+                                <div class="label">{{ t $.Lang "Paired phones" }}</div>
                                 <div class="content"><div id="sm-devices" class="ts-text is-small"></div></div>
                             </div>
                         </div>
@@ -811,14 +819,14 @@
                             <div class="column is-fluid">
                                 <div class="ts-text is-description">
                                     <span class="ts-icon is-floppy-disk-icon is-end-spaced"></span>
-                                    Settings are persisted to disk
+                                    {{ t $.Lang "Settings are persisted to disk" }}
                                 </div>
                             </div>
                             <div class="column">
-                                <button type="reset" class="ts-button is-outlined is-secondary" data-dialog="settings-dialog">Cancel</button>
+                                <button type="reset" class="ts-button is-outlined is-secondary" data-dialog="settings-dialog">{{ t $.Lang "Cancel" }}</button>
                             </div>
                             <div class="column">
-                                <button type="submit" class="ts-button is-primary">Apply</button>
+                                <button type="submit" class="ts-button is-primary">{{ t $.Lang "Apply" }}</button>
                             </div>
                         </div>
                     </div>
@@ -836,7 +844,7 @@
                     <div class="ts-content is-horizontally-padded is-secondary">
                         <div class="ts-grid">
                             <div class="column is-fluid">
-                                <div class="ts-header">Add Channel</div>
+                                <div class="ts-header">{{ t $.Lang "Add Channel" }}</div>
                             </div>
                             <div class="column">
                                 <button type="reset" class="ts-close is-rounded is-large is-secondary" data-dialog="create-dialog"></button>
@@ -849,19 +857,19 @@
                     <div class="ts-content is-vertically-padded">
                         <!-- Channel Username -->
                         <div class="ts-control is-wide">
-                            <div class="label">Channel Username</div>
+                            <div class="label">{{ t $.Lang "Channel Username" }}</div>
                             <div class="content">
                                 <div class="ts-input">
                                     <input type="text" name="username" autofocus required />
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">Use commas to separate multiple channel names, e.g. "channel1, channel2, channel3".</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Use commas to separate multiple channel names, e.g. \"channel1, channel2, channel3\"." }}</div>
                             </div>
                         </div>
                         <!-- / Channel Username -->
 
                         <!-- Site -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Site</div>
+                            <div class="label">{{ t $.Lang "Site" }}</div>
                             <div class="content">
                                 <div class="ts-select">
                                     <select name="site">
@@ -875,7 +883,7 @@
 
                         <!-- Resolution -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Resolution</div>
+                            <div class="label">{{ t $.Lang "Resolution" }}</div>
                             <div class="content">
                                 <div class="ts-select">
                                     <select name="resolution">
@@ -888,23 +896,23 @@
                                         <option value="240" {{ if eq .Config.Resolution 240 }}selected{{ end }}>240p</option>
                                     </select>
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">The lower resolution will be used if the selected resolution is not available.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "The lower resolution will be used if the selected resolution is not available." }}</div>
                             </div>
                         </div>
                         <!-- / Resolution -->
 
                         <!-- Framerate -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Framerate</div>
+                            <div class="label">{{ t $.Lang "Framerate" }}</div>
                             <div class="content is-padded">
                                 <div class="ts-wrap is-compact is-vertical">
                                     <label class="ts-radio">
                                         <input type="radio" name="framerate" value="60" {{ if eq .Config.Framerate 60 }}checked{{ end }} />
-                                        60 FPS (or lower)
+                                        {{ t $.Lang "60 FPS (or lower)" }}
                                     </label>
                                     <label class="ts-radio">
                                         <input type="radio" name="framerate" value="30" {{ if eq .Config.Framerate 30 }}checked{{ end }} />
-                                        30 FPS
+                                        {{ t $.Lang "30 FPS" }}
                                     </label>
                                 </div>
                             </div>
@@ -913,13 +921,13 @@
 
                         <!-- Filename Pattern -->
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Filename Pattern</div>
+                            <div class="label">{{ t $.Lang "Filename Pattern" }}</div>
                             <div class="content">
                                 <div class="ts-input">
                                     <input type="text" name="pattern" value="{{ .Config.Pattern }}" />
                                 </div>
                                 <div class="ts-text is-description has-top-spaced-small">
-                                    See the <a class="ts-text is-external-link is-link" href="https://github.com/teacat/goondvr" target="_blank">README</a> for details.
+                                    {{ t $.Lang "See the" }} <a class="ts-text is-external-link is-link" href="https://github.com/teacat/goondvr" target="_blank">README</a> {{ t $.Lang "for details." }}
                                 </div>
                             </div>
                         </div>
@@ -929,26 +937,26 @@
 
                         <!-- Splitting Options -->
                         <div class="ts-control is-wide has-top-spaced">
-                            <div class="label">Splitting Options</div>
+                            <div class="label">{{ t $.Lang "Splitting Options" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max Filesize</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max Filesize" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="max_filesize" value="{{ .Config.MaxFilesize }}" />
                                                 <span class="label">MB</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max Duration</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max Duration" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="max_duration" value="{{ .Config.MaxDuration }}" />
                                                 <span class="label">Min(s)</span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Splitting will be disabled if both options are 0.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Splitting will be disabled if both options are 0." }}</div>
                                 </div>
                             </div>
                         </div>
@@ -960,8 +968,8 @@
 
                     <div class="ts-content is-secondary is-horizontally-padded">
                         <div class="ts-wrap is-end-aligned">
-                            <button type="reset" class="ts-button is-outlined is-secondary" data-dialog="create-dialog">Cancel</button>
-                            <button type="submit" class="ts-button is-primary">Add Channel</button>
+                            <button type="reset" class="ts-button is-outlined is-secondary" data-dialog="create-dialog">{{ t $.Lang "Cancel" }}</button>
+                            <button type="submit" class="ts-button is-primary">{{ t $.Lang "Add Channel" }}</button>
                         </div>
                     </div>
                 </form>
@@ -976,7 +984,7 @@
                     <div class="ts-content is-horizontally-padded is-secondary">
                         <div class="ts-grid">
                             <div class="column is-fluid">
-                                <div class="ts-header">Channel settings</div>
+                                <div class="ts-header">{{ t $.Lang "Channel settings" }}</div>
                                 <div id="cd-who" class="ts-text is-description is-small"></div>
                             </div>
                             <div class="column">
@@ -987,16 +995,16 @@
 
                     <div class="ts-divider"></div>
 
-                    <div class="settings-tabs" role="tablist" aria-label="Channel settings categories" data-tabs="channel">
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="recording" aria-controls="cp-recording" aria-selected="true">Recording</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="auto" aria-controls="cp-auto" aria-selected="false" tabindex="-1">Automatic</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="cp-detection" aria-selected="false" tabindex="-1">Image detection</button>
+                    <div class="settings-tabs" role="tablist" aria-label="{{ t $.Lang "Channel settings categories" }}" data-tabs="channel">
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="recording" aria-controls="cp-recording" aria-selected="true">{{ t $.Lang "Recording" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="auto" aria-controls="cp-auto" aria-selected="false" tabindex="-1">{{ t $.Lang "Automatic" }}</button>
+                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="cp-detection" aria-selected="false" tabindex="-1">{{ t $.Lang "Image detection" }}</button>
                     </div>
 
                     <div class="ts-content is-vertically-padded">
                         <div class="settings-pane" role="tabpanel" id="cp-recording" data-pane="recording">
                         <div class="ts-control is-wide">
-                            <div class="label">Resolution</div>
+                            <div class="label">{{ t $.Lang "Resolution" }}</div>
                             <div class="content">
                                 <div class="ts-select">
                                     <select name="resolution" id="cd-resolution">
@@ -1009,111 +1017,111 @@
                                         <option value="240">240p</option>
                                     </select>
                                 </div>
-                                <div class="ts-text is-description has-top-spaced-small">The lower resolution will be used if the selected resolution is not available. It applies to the next stream.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "The lower resolution will be used if the selected resolution is not available. It applies to the next stream." }}</div>
                             </div>
                         </div>
 
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Framerate</div>
+                            <div class="label">{{ t $.Lang "Framerate" }}</div>
                             <div class="content is-padded">
                                 <div class="ts-wrap is-compact is-vertical">
-                                    <label class="ts-radio"><input type="radio" name="framerate" value="60" /> 60 FPS (or lower)</label>
-                                    <label class="ts-radio"><input type="radio" name="framerate" value="30" /> 30 FPS</label>
+                                    <label class="ts-radio"><input type="radio" name="framerate" value="60" /> {{ t $.Lang "60 FPS (or lower)" }}</label>
+                                    <label class="ts-radio"><input type="radio" name="framerate" value="30" /> {{ t $.Lang "30 FPS" }}</label>
                                 </div>
                             </div>
                         </div>
 
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Filename Pattern</div>
+                            <div class="label">{{ t $.Lang "Filename Pattern" }}</div>
                             <div class="content">
                                 <div class="ts-input"><input type="text" name="pattern" id="cd-pattern" /></div>
-                                <div class="ts-text is-description has-top-spaced-small">Used for the next file of this channel.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Used for the next file of this channel." }}</div>
                             </div>
                         </div>
 
                         <div class="ts-control is-wide has-top-spaced-large">
-                            <div class="label">Splitting Options</div>
+                            <div class="label">{{ t $.Lang "Splitting Options" }}</div>
                             <div class="content">
                                 <div class="ts-content is-padded is-secondary">
                                     <div class="ts-grid is-relaxed is-2-columns">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max Filesize</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max Filesize" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="max_filesize" id="cd-max-size" min="0" />
                                                 <span class="label">MB</span>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Max Duration</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Max Duration" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" name="max_duration" id="cd-max-dur" min="0" />
                                                 <span class="label">Min(s)</span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced">Splitting will be disabled if both options are 0.</div>
+                                    <div class="ts-text is-description has-top-spaced">{{ t $.Lang "Splitting will be disabled if both options are 0." }}</div>
                                 </div>
                             </div>
                         </div>
                         </div>
                         <div class="settings-pane" role="tabpanel" id="cp-auto" data-pane="auto" hidden>
                         <div class="ts-control is-wide">
-                            <div class="label">Automatic recording</div>
+                            <div class="label">{{ t $.Lang "Automatic recording" }}</div>
                             <div class="content">
                                 <label class="ts-switch">
                                     <input type="checkbox" id="cd-auto" />
-                                    Record this channel by itself when it goes live
+                                    {{ t $.Lang "Record this channel by itself when it goes live" }}
                                 </label>
-                                <div class="ts-text is-description has-top-spaced-small">Off by default. While it is on, the channel waits paused and starts as soon as it is seen on the air; it waits paused again after the broadcast.</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Off by default. While it is on, the channel waits paused and starts as soon as it is seen on the air; it waits paused again after the broadcast." }}</div>
                                 <label class="ts-checkbox has-top-spaced">
                                     <input type="checkbox" id="cd-disk" />
-                                    Only if at least <strong>{{ .Config.AutoMinFreeGB }} GB</strong> are free on the recording disk
+                                    {{ t $.Lang "Only if at least" }} <strong>{{ .Config.AutoMinFreeGB }} GB</strong> {{ t $.Lang "are free on the recording disk" }}
                                 </label>
-                                <div class="ts-text is-description has-top-spaced-small">The limit is the same for every channel (Settings &rarr; Automatic recording).</div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "The limit is the same for every channel (Settings &rarr; Automatic recording)." }}</div>
                             </div>
                         </div>
                         </div>
                         <div class="settings-pane" role="tabpanel" id="cp-detection" data-pane="detection" hidden>
                         <div class="ts-control is-wide">
-                            <div class="label">Image detection</div>
+                            <div class="label">{{ t $.Lang "Image detection" }}</div>
                             <div class="content">
                                 <label class="ts-switch">
                                     <input type="checkbox" id="cd-det-on" />
-                                    Look at this channel's pictures with the detector
+                                    {{ t $.Lang "Look at this channel's pictures with the detector" }}
                                 </label>
                                 <div id="cd-det-body" class="has-top-spaced-small" hidden>
-                                    <div class="ts-text is-bold">Model</div>
+                                    <div class="ts-text is-bold">{{ t $.Lang "Model" }}</div>
                                     <div class="ts-input has-top-spaced-small">
-                                        <input type="text" id="cd-det-model" list="cd-det-models" placeholder="name of the model" autocomplete="off" />
+                                        <input type="text" id="cd-det-model" list="cd-det-models" placeholder="{{ t $.Lang "name of the model" }}" autocomplete="off" />
                                         <datalist id="cd-det-models"></datalist>
                                     </div>
                                     <div id="cd-det-modelinfo" class="ts-text is-description has-top-spaced-small"></div>
 
                                     <div class="ts-grid is-relaxed is-2-columns has-top-spaced">
                                         <div class="column">
-                                            <div class="ts-text is-bold">Picture from</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Picture from" }}</div>
                                             <div class="ts-select has-top-spaced-small">
                                                 <select id="cd-det-source">
-                                                    <option value="thumb">The preview picture</option>
-                                                    <option value="stream">The recording (needs ffmpeg)</option>
+                                                    <option value="thumb">{{ t $.Lang "The preview picture" }}</option>
+                                                    <option value="stream">{{ t $.Lang "The recording (needs ffmpeg)" }}</option>
                                                 </select>
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">Check every</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "Check every" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" id="cd-det-interval" min="2" max="3600" />
-                                                <span class="label">sec</span>
+                                                <span class="label">{{ t $.Lang "sec" }}</span>
                                             </div>
                                         </div>
                                         <div class="column" style="grid-column: 1 / -1">
-                                            <div class="ts-text is-bold">It counts when it finds</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "It counts when it finds" }}</div>
                                             <div class="ts-input has-top-spaced-small">
-                                                <input type="text" id="cd-det-labels" placeholder="labels separated by commas; empty = anything the model knows" />
+                                                <input type="text" id="cd-det-labels" placeholder="{{ t $.Lang "labels separated by commas; empty = anything the model knows" }}" />
                                             </div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-text is-bold">With at least</div>
+                                            <div class="ts-text is-bold">{{ t $.Lang "With at least" }}</div>
                                             <div class="ts-input is-end-labeled has-top-spaced-small">
                                                 <input type="number" id="cd-det-min" min="1" max="100" />
                                                 <span class="label">%</span>
@@ -1123,31 +1131,31 @@
 
                                     <label class="ts-checkbox has-top-spaced">
                                         <input type="checkbox" id="cd-det-gate" />
-                                        Record only while it matches
+                                        {{ t $.Lang "Record only while it matches" }}
                                     </label>
                                     <div class="ts-grid is-relaxed is-2-columns has-top-spaced-small">
                                         <div class="column">
                                             <div class="ts-input is-end-labeled">
                                                 <input type="number" id="cd-det-idle" min="5" max="86400" />
-                                                <span class="label">sec</span>
+                                                <span class="label">{{ t $.Lang "sec" }}</span>
                                             </div>
                                         </div>
-                                        <div class="column"><div class="ts-text is-description">without a match and it stops (it starts again at the next match; the preview picture is needed)</div></div>
+                                        <div class="column"><div class="ts-text is-description">{{ t $.Lang "without a match and it stops (it starts again at the next match; the preview picture is needed)" }}</div></div>
                                     </div>
 
                                     <label class="ts-checkbox has-top-spaced">
                                         <input type="checkbox" id="cd-det-clips" />
-                                        Cut clips of the matches when the recording is finished
+                                        {{ t $.Lang "Cut clips of the matches when the recording is finished" }}
                                     </label>
                                     <div class="ts-grid is-relaxed is-2-columns has-top-spaced-small">
                                         <div class="column">
-                                            <div class="ts-input is-end-labeled"><input type="number" id="cd-det-pre" min="0" max="300" /><span class="label">sec before</span></div>
+                                            <div class="ts-input is-end-labeled"><input type="number" id="cd-det-pre" min="0" max="300" /><span class="label">{{ t $.Lang "sec before" }}</span></div>
                                         </div>
                                         <div class="column">
-                                            <div class="ts-input is-end-labeled"><input type="number" id="cd-det-post" min="0" max="300" /><span class="label">sec after</span></div>
+                                            <div class="ts-input is-end-labeled"><input type="number" id="cd-det-post" min="0" max="300" /><span class="label">{{ t $.Lang "sec after" }}</span></div>
                                         </div>
                                     </div>
-                                    <div class="ts-text is-description has-top-spaced-small">The clips are copies cut from the recording (no re-encoding, so they start at the nearest key frame) saved next to it. The list of matches is saved as <code>.detect.json</code>.</div>
+                                    <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "The clips are copies cut from the recording (no re-encoding, so they start at the nearest key frame) saved next to it. The list of matches is saved as" }} <code>.detect.json</code>.</div>
                                 </div>
                             </div>
                         </div>
@@ -1159,8 +1167,8 @@
 
                     <div class="ts-content is-secondary is-horizontally-padded">
                         <div class="ts-wrap is-end-aligned">
-                            <button type="button" class="ts-button is-outlined is-secondary" data-cd-close>Cancel</button>
-                            <button type="submit" id="cd-save" class="ts-button is-primary">Save</button>
+                            <button type="button" class="ts-button is-outlined is-secondary" data-cd-close>{{ t $.Lang "Cancel" }}</button>
+                            <button type="submit" id="cd-save" class="ts-button is-primary">{{ t $.Lang "Save" }}</button>
                         </div>
                     </div>
                 </form>
@@ -1210,6 +1218,13 @@
             // only one is on screen, so the server renders and sends only that one:
             // the page asks for it with ?view= (and a cookie, for the next page load).
             // renderedView is the layout the cards on this page contain.
+            // Phrases written by the page's own scripts, in the language of the page: {0}, {1}... take the arguments.
+            const L = {{ jsStrings $.Lang }};
+            function T(s) {
+                let r = L[s] || s;
+                for (let i = 1; i < arguments.length; i++) r = r.split('{' + (i - 1) + '}').join(arguments[i]);
+                return r;
+            }
             const listAtLoad = document.getElementById('channels-list');
             let renderedView = (listAtLoad && listAtLoad.dataset.view) || 'expanded';
             let viewEpoch = 0; // grows with every change of layout: cards drawn before it are redrawn whole
@@ -1217,7 +1232,7 @@
             let sseConnections = 0;
             htmx.createEventSource = function (url) {
                 const again = sseConnections++ > 0;
-                const target = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'view=' + renderedView + (again ? '&resync=1' : '');
+                const target = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'view=' + renderedView + '&lang=' + document.documentElement.dataset.lang + (again ? '&resync=1' : '');
                 const es = new EventSource(target, { withCredentials: true });
                 eventSource = es;
                 // The server renamed a channel (the site sent its old name to a new one): its card has a new id, so redraw the page.
@@ -1884,7 +1899,7 @@
             // One header per section, always right before the first card of its section
             // (the server renders the ones that exist at load time). A section without
             // cards on screen (none, or all filtered out) has its header hidden.
-            const SECTION_TITLES = ['Recording', 'On air \u00b7 not recording', 'Offline \u00b7 still trying', 'Offline \u00b7 paused'];
+            const SECTION_TITLES = ['Recording', 'On air \u00b7 not recording', 'Offline \u00b7 still trying', 'Offline \u00b7 paused'].map(function (t) { return T(t); });
             const sectionHeaders = [null, null, null, null];
             function sectionHeader(r) {
                 let h = sectionHeaders[r];
@@ -2215,6 +2230,12 @@
                     .finally(function () { if (btn) btn.disabled = false; });
             }
 
+            // The language is chosen on the server (cookie) so the page arrives already translated.
+            document.getElementById('lang-select').addEventListener('change', function () {
+                try { document.cookie = 'dvr-lang=' + this.value + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) { /* cookies off: the page follows the browser's language */ }
+                location.reload();
+            });
+
             const createForm = document.querySelector('#create-dialog form');
             if (createForm) createForm.addEventListener('submit', function (e) {
                 e.preventDefault();
@@ -2241,13 +2262,13 @@
                     const fps = settingsForm.elements.default_framerate;
                     if (fps && createForm) createForm.querySelectorAll('input[name=framerate]').forEach(function (r) { r.checked = r.value === fps.value; });
                     document.getElementById('settings-dialog').close();
-                    showToast('Settings saved');
+                    showToast(T('Settings saved'));
                     scheduleStats();
                 });
             });
 
-            function handleDeleteSubmit(form, message) {
-                if (!confirm(message)) return false;
+            function handleDeleteSubmit(form) {
+                if (!confirm(T('Are you sure you want to delete `{0}` on {1}?', form.dataset.name, form.dataset.site))) return false;
                 const box = form.closest('.channel-box');
                 const btn = form.querySelector('button[data-pending-label]');
                 if (btn) {
@@ -2260,7 +2281,7 @@
                     if (box && box.isConnected) dropBox(box); // (the server's announcement may have removed it already)
                 }).catch(function (e) {
                     if (btn) restoreButton(btn);
-                    showToast('Could not delete the channel: ' + e.message, true);
+                    showToast(T('Could not delete the channel: {0}', e.message), true);
                 });
                 return false;
             }
@@ -2338,9 +2359,9 @@
                         const j = await r.json();
                         if (!r.ok && !j.error) j.error = 'error ' + r.status;
                         return j;
-                    } catch (e) { return { error: 'the program does not answer' }; }
+                    } catch (e) { return { error: T('the program does not answer') }; }
                 }
-                function when(ts) { return ts ? new Date(ts * 1000).toLocaleString() : 'never'; }
+                function when(ts) { return ts ? new Date(ts * 1000).toLocaleString() : T('never'); }
                 function draw(j) {
                     if (!j.mobile) { say(j.error || '', true); return; }
                     const m = j.mobile;
@@ -2353,24 +2374,24 @@
                     (m.addresses || []).forEach(function (a) { const o = document.createElement('option'); o.value = a; dl.appendChild(o); });
                     if (!$('sm-host').value && m.addresses && m.addresses.length) $('sm-host').value = m.addresses[0];
                     const list = $('sm-devices'); list.textContent = '';
-                    if (!m.devices || !m.devices.length) list.textContent = 'No phone is paired yet.';
+                    if (!m.devices || !m.devices.length) list.textContent = T('No phone is paired yet.');
                     (m.devices || []).forEach(function (d) {
                         const row = document.createElement('div');
                         row.className = 'has-top-spaced-small';
                         const t = document.createElement('span');
-                        t.textContent = d.name + ' - paired ' + when(d.created) + ', last seen ' + when(d.last_seen) + (d.last_ip ? ' from ' + d.last_ip : '') + ' ';
+                        t.textContent = T('{0} - paired {1}, last seen {2}{3}', d.name, when(d.created), when(d.last_seen), d.last_ip ? T(' from {0}', d.last_ip) : '') + ' ';
                         const b = document.createElement('button');
-                        b.type = 'button'; b.className = 'ts-button is-small is-outlined'; b.textContent = 'Revoke';
+                        b.type = 'button'; b.className = 'ts-button is-small is-outlined'; b.textContent = T('Revoke');
                         b.addEventListener('click', async function () {
-                            if (!confirm('Revoke "' + d.name + '"? It will not be able to connect again until it is paired again.')) return;
+                            if (!confirm(T('Revoke "{0}"? It will not be able to connect again until it is paired again.', d.name))) return;
                             draw(await call('POST', '/api/mobile/revoke/' + encodeURIComponent(d.id)));
                         });
                         row.appendChild(t); row.appendChild(b); list.appendChild(row);
                     });
                     if (j.error) say(j.error, true);
-                    else if (m.enabled && m.listening) say('On: port ' + m.port + ', certificate ' + m.fingerprint.slice(0, 16) + '...');
-                    else if (m.enabled) say('Not listening: ' + (m.error || 'unknown error'), true);
-                    else say('Off');
+                    else if (m.enabled && m.listening) say(T('On: port {0}, certificate {1}...', m.port, m.fingerprint.slice(0, 16)));
+                    else if (m.enabled) say(T('Not listening: {0}', m.error || T('unknown error')), true);
+                    else say(T('Off'));
                 }
                 async function load() { draw(await call('GET', '/api/mobile')); }
                 $('sm-apply').addEventListener('click', async function () {
@@ -2381,7 +2402,7 @@
                     const j = await call('POST', '/api/mobile/pair', { host: $('sm-host').value });
                     if (j.error) { say(j.error, true); return; }
                     $('sm-link').value = j.link; $('sm-link-box').hidden = false;
-                    $('sm-code').textContent = 'Expires ' + new Date(j.expires * 1000).toLocaleTimeString();
+                    $('sm-code').textContent = T('Expires {0}', new Date(j.expires * 1000).toLocaleTimeString());
                     $('sm-link').select();
                 });
                 $('sm-copy').addEventListener('click', function () {
@@ -2499,7 +2520,7 @@
                 document.getElementById('cd-det-pre').disabled = document.getElementById('cd-det-post').disabled = !clips;
                 const m = detModels[document.getElementById('cd-det-model').value.trim()];
                 document.getElementById('cd-det-modelinfo').textContent = m
-                    ? (m.kind === 'yolox' ? 'Finds objects with boxes' : 'Classifies the whole picture') + ' · labels: ' + (m.labels || []).join(', ') + ' · runs on ' + (m.provider || '').replace('ExecutionProvider', '')
+                    ? T('{0} · labels: {1} · runs on {2}', m.kind === 'yolox' ? T('Finds objects with boxes') : T('Classifies the whole picture'), (m.labels || []).join(', '), (m.provider || '').replace('ExecutionProvider', ''))
                     : '';
             }
             function detPost(url, body) {
@@ -2532,12 +2553,12 @@
                     const el = f.querySelector('[name=' + n + ']:checked') || f.querySelector('[name=' + n + ']');
                     fd.set(n, el ? el.value : '');
                 });
-                out.textContent = 'Testing…';
+                out.textContent = T('Testing…');
                 detPost('/api/detect/models', fd.toString()).then(function (r) {
                     out.textContent = r.ok
-                        ? 'Connected. Models: ' + ((r.models || []).map(function (m) { return m.name + (m.error ? ' (error: ' + m.error + ')' : ' (' + m.kind + ', ' + (m.provider || '').replace('ExecutionProvider', '') + ')'); }).join(', ') || 'none yet')
-                        : 'Not working: ' + r.error;
-                }).catch(function (e) { out.textContent = 'Not working: ' + e.message; });
+                        ? T('Connected. Models: {0}', (r.models || []).map(function (m) { return m.name + (m.error ? ' (error: ' + m.error + ')' : ' (' + m.kind + ', ' + (m.provider || '').replace('ExecutionProvider', '') + ')'); }).join(', ') || T('none yet'))
+                        : T('Not working: {0}', r.error);
+                }).catch(function (e) { out.textContent = T('Not working: {0}', e.message); });
             });
 
             // Initial setup on page load
@@ -2613,19 +2634,19 @@
                     const recEl = document.getElementById('stat-recording');
                     const dot = document.getElementById('stat-rec-dot');
                     recEl.textContent = count > 0
-                        ? `${count} RECORDING`
-                        : 'NO RECORDING';
+                        ? T('{0} RECORDING', count)
+                        : T('NO RECORDING');
                     dot.style.background = count > 0 ? '#4caf50' : 'rgba(255,255,255,0.35)';
 
                     // How the channels on the air are detected (works with this page closed)
                     const pr = data.presence || {};
                     let text = '', detail = '';
-                    if (pr.method === 'list') { text = 'On-air list'; detail = 'Main method: the list of rooms on the air. Last answer ' + pr.age_sec + ' s ago.'; }
+                    if (pr.method === 'list') { text = T('On-air list'); detail = T('Main method: the list of rooms on the air. Last answer {0} s ago.', pr.age_sec); }
                     else if (pr.method === 'probe') {
-                        text = 'Per-channel check';
-                        detail = 'Backup method: each paused channel is asked about, a few at a time.' +
-                                 (pr.detail === 'no-list-config' ? ' Add your Chaturbate affiliate ID in Settings to use the faster list.' :
-                                  pr.detail === 'list-failing' ? ' The list failed, it will be retried.' : '');
+                        text = T('Per-channel check');
+                        detail = T('Backup method: each paused channel is asked about, a few at a time.') +
+                                 (pr.detail === 'no-list-config' ? T(' Add your Chaturbate affiliate ID in Settings to use the faster list.') :
+                                  pr.detail === 'list-failing' ? T(' The list failed, it will be retried.') : '');
                     }
                     const pItem = document.getElementById('stat-presence-item');
                     if (pItem) {
@@ -2634,7 +2655,7 @@
                         pItem.title = detail;
                     }
                     const pSet = document.getElementById('presence-status');
-                    if (pSet) pSet.textContent = detail ? 'Now: ' + detail : '';
+                    if (pSet) pSet.textContent = detail ? T('Now: {0}', detail) : '';
                 }).catch(() => {});
             }
             fetchStats();
@@ -2739,8 +2760,8 @@
                 syncSections();
                 if (searchSummary) {
                     searchSummary.textContent = boxes.length === 0 ? '' : (filterActive()
-                        ? shown + ' of ' + boxes.length + ' channels' + (shown === 0 ? ' — nothing matches' : '')
-                        : boxes.length + ' channels');
+                        ? T('{0} of {1} channels', shown, boxes.length) + (shown === 0 ? T(' — nothing matches') : '')
+                        : T('{0} channels', boxes.length));
                 }
                 if (filtersBadge) {
                     const n = filterState.tokens.length + filterState.tags.size + (filterState.onlyAir ? 1 : 0);
@@ -2792,7 +2813,7 @@
                     html += '<button type="button" class="tag-chip' + (filterState.tags.has(e[0]) ? ' is-on' : '') + '" data-tag="' + escHtml(e[0]) + '">' +
                             escHtml(e[0]) + ' <span class="tag-n">' + e[1] + '</span></button>';
                 });
-                if (entries.length > shown.length) html += '<div class="ts-text is-description is-small">+' + (entries.length - shown.length) + ' more: type in the box above to narrow them down</div>';
+                if (entries.length > shown.length) html += '<div class="ts-text is-description is-small">' + escHtml(T('+{0} more: type in the box above to narrow them down', entries.length - shown.length)) + '</div>';
                 if (tagListEl._html !== html) { tagListEl._html = html; tagListEl.innerHTML = html; }
                 if (tagEmptyEl) tagEmptyEl.style.display = counts.size === 0 ? '' : 'none';
                 // the tags on the cards show which ones are selected
@@ -2887,7 +2908,7 @@
                         <div>
                             <label class="ts-switch is-small" style="display: flex">
                                 <input type="checkbox" checked />
-                                Auto-Update & Scroll Logs
+                                {{ t $.Lang "Auto-Update & Scroll Logs" }}
                             </label>
                         </div>
                     </div>

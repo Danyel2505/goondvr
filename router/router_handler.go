@@ -19,6 +19,7 @@ type IndexData struct {
 	Config   *entity.Config
 	Channels []*entity.ChannelInfo
 	View     string // layout of the channel list, remembered by the browser in a cookie
+	Lang     string // language of the page: cookie, else the browser's
 }
 
 // Index renders the index page with channel information.
@@ -28,6 +29,7 @@ func Index(c *gin.Context) {
 		Config:   server.Config,
 		Channels: server.Manager.ChannelInfo(),
 		View:     view.Mode(layout),
+		Lang:     pageLang(c),
 	})
 }
 
@@ -45,13 +47,21 @@ func fail(c *gin.Context, code int, err error) {
 	c.AbortWithError(code, err)
 }
 
+// pageLang is the language the person chose (cookie), else the one of the browser.
+func pageLang(c *gin.Context) string {
+	if l, err := c.Cookie("dvr-lang"); err == nil {
+		return view.Lang(l)
+	}
+	return view.LangFromAccept(c.GetHeader("Accept-Language"))
+}
+
 // Card renders the card of one channel, for the page to insert without reloading.
 func Card(c *gin.Context) {
 	layout, _ := c.Cookie("dvr-view")
 	for _, info := range server.Manager.ChannelInfo() {
 		if info.ChannelID == c.Param("channelID") {
 			cp := *info
-			cp.ViewMode = view.Mode(layout)
+			cp.ViewMode, cp.Lang = view.Mode(layout), pageLang(c)
 			c.HTML(http.StatusOK, "channel_box", &cp)
 			return
 		}

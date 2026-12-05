@@ -746,12 +746,13 @@ func renderEvent(evt entity.Event, info *entity.ChannelInfo, want viewSet) (hubM
 
 func renderCard(event, tpl string, info *entity.ChannelInfo, want viewSet) (hubMessage, error) {
 	msg := hubMessage{event: event, has: want}
-	for i, mode := range view.Modes {
+	for i := range want {
 		if !want[i] {
 			continue
 		}
+		lang, mode := view.VariantParts(i)
 		var b bytes.Buffer
-		if err := view.InfoTpl.ExecuteTemplate(&b, tpl, withViewMode(info, mode)); err != nil {
+		if err := view.InfoTpl.ExecuteTemplate(&b, tpl, withVariant(info, lang, mode)); err != nil {
 			return hubMessage{}, err
 		}
 		msg.byView[i] = b.Bytes()
@@ -781,9 +782,9 @@ func (m *Manager) snapshot(v int) []hubMessage {
 	return msgs
 }
 
-func withViewMode(info *entity.ChannelInfo, mode string) *entity.ChannelInfo {
+func withVariant(info *entity.ChannelInfo, lang, mode string) *entity.ChannelInfo {
 	cp := *info
-	cp.ViewMode = mode
+	cp.Lang, cp.ViewMode = lang, mode
 	return &cp
 }
 

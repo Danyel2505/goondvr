@@ -186,7 +186,7 @@ func TestRenameStepAsksAChannelTheSiteCouldNotFindWithoutWaiting(t *testing.T) {
 func TestTheCardShowsTheFormerNames(t *testing.T) {
 	info := &entity.ChannelInfo{ChannelID: "chaturbate__c", Username: "c", Site: "chaturbate", SiteDomain: "https://chaturbate.com/",
 		GlobalConfig: &entity.Config{}, NameHistory: []entity.NameChange{{From: "a", To: "b", At: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC).Unix()}, {From: "b", To: "c", At: time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC).Unix()}}}
-	msg, err := renderEvent(entity.EventUpdate, info, allViews)
+	msg, err := renderEvent(entity.EventUpdate, info, vs(0, 1, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestTheCardShowsTheFormerNames(t *testing.T) {
 		}
 	}
 	info.NameHistory = nil
-	msg, _ = renderEvent(entity.EventUpdate, info, allViews)
+	msg, _ = renderEvent(entity.EventUpdate, info, vs(0, 1, 2))
 	if strings.Contains(msg.allText(), "Former names") {
 		t.Error("a channel that was never renamed shows a history")
 	}

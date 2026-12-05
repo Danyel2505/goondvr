@@ -46,8 +46,8 @@ const (
 // (A variable only so tests can shorten it.)
 var heartbeatInterval = 15 * time.Second
 
-// viewSet is a set of layouts of the channel list (indexes of view.Modes).
-type viewSet [len(view.Modes)]bool
+// viewSet is a set of variants (language and layout, see view.Variant).
+type viewSet [view.NumVariants]bool
 
 func (v viewSet) any() bool {
 	for _, on := range v {
@@ -58,25 +58,15 @@ func (v viewSet) any() bool {
 	return false
 }
 
-func viewIndex(mode string) int {
-	m := view.Mode(mode)
-	for i, name := range view.Modes {
-		if name == m {
-			return i
-		}
-	}
-	return 0
-}
-
 // hubMessage is one named event, as sent to browsers.
 //
-// A card is drawn in three layouts but a browser shows one, so a card event
+// A card is drawn in several variants (language and layout) but a browser shows one, so a card event
 // carries the markup of each wanted layout in byView (has says which were
 // rendered) and every browser gets only its own. Other events use data.
 type hubMessage struct {
 	event  string
 	data   []byte
-	byView [len(view.Modes)][]byte
+	byView [view.NumVariants][]byte
 	has    viewSet
 }
 
@@ -92,7 +82,7 @@ func (m hubMessage) forView(v int) hubMessage {
 type hubSub struct {
 	ch      chan []byte   // wire frames waiting to be written
 	dropped chan struct{} // closed when the subscriber was removed for being too slow
-	view    int           // layout this browser shows
+	view    int           // variant (language and layout) this browser shows
 }
 
 type hub struct {
@@ -129,7 +119,7 @@ func (h *hub) publish(m hubMessage) {
 	defer h.mu.Unlock()
 
 	h.lastID++
-	var frames [len(view.Modes)][]byte // one per layout, built when a browser needs it
+	var frames [view.NumVariants][]byte // one per variant, built when a browser needs it
 	for sub := range h.subs {
 		v := 0
 		if m.has.any() {
@@ -229,7 +219,8 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view i
 	hd.Set("Connection", "keep-alive")
 	hd.Set("X-Accel-Buffering", "no")
 
-	view := viewIndex(r.URL.Query().Get("view"))
+	q := r.URL.Query()
+	view := view.Variant(q.Get("lang"), q.Get("view"))
 	var snap []hubMessage
 	if snapshot != nil && (r.Header.Get("Last-Event-ID") != "" || r.URL.Query().Get("resync") == "1") {
 		snap = snapshot(view)
