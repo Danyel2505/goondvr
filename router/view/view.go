@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log"
 	"math"
-	"net/http"
 
 	"github.com/HeapOfChaos/goondvr/entity"
 )
@@ -41,10 +40,10 @@ func init() {
 func Pct(f float64) int { return int(math.Round(f * 100)) }
 
 // StaticFS initializes the static file system for serving frontend files.
-func StaticFS() (http.FileSystem, error) {
+func StaticFS() (fs.FS, error) {
 	frontendFS, err := fs.Sub(FS, "templates")
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize static files: %w", err)
 	}
-	return http.FS(frontendFS), nil
+	return frontendFS, nil
 }

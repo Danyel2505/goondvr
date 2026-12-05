@@ -3,13 +3,12 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tocas/5.0.1/tocas.min.css" />
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/tocas/5.0.1/tocas.min.js"></script>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
-        <script src="/static/scripts/htmx.min.js" crossorigin="anonymous"></script>
-        <script src="/static/scripts/sse.min.js" crossorigin="anonymous"></script>
+        <!-- Everything the page needs comes from this program (no CDN, no web fonts): nothing waits on the internet to show. -->
+        <link rel="preload" as="font" type="font/woff2" href="/static/tocas/fonts/icons/fa-solid-900.woff2" crossorigin />
+        <link rel="stylesheet" href="/static/tocas/tocas.min.css?v={{ .Config.Version }}" />
+        <script src="/static/tocas/tocas.min.js?v={{ .Config.Version }}"></script>
+        <script src="/static/scripts/htmx.min.js?v={{ .Config.Version }}" crossorigin="anonymous"></script>
+        <script src="/static/scripts/sse.min.js?v={{ .Config.Version }}" crossorigin="anonymous"></script>
         <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
         <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
         <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">

@@ -21,6 +21,7 @@ func SetupRouter() *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.Use(requestLogger())
+	r.Use(gzipMiddleware())
 
 	if err := LoadHTMLFromEmbedFS(r, view.FS, "templates/index.html", "templates/channel_info.html"); err != nil {
 		log.Fatalf("failed to load HTML templates: %v", err)
@@ -88,7 +89,8 @@ func SetupStatic(r *gin.Engine) {
 	if err != nil {
 		log.Fatalf("failed to initialize static files: %v", err)
 	}
-	r.StaticFS("/static", fs)
+	r.GET("/static/*filepath", serveStatic(fs))
+	r.HEAD("/static/*filepath", serveStatic(fs))
 }
 
 // setupViews registers HTML templates and view handlers.
