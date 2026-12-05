@@ -36,6 +36,10 @@ type Manager struct {
 	autoLastStart time.Time          // last automatic start (auto.go), guarded by autoMu
 	detectStop    context.CancelFunc // stops the image detection (detect.go) and rename (rename.go) engines
 
+	saveMu      sync.Mutex // guards the two flags below (SaveConfigSoon)
+	saveDirty   bool       // a save was asked for while one was running
+	saveRunning bool       // a goroutine is writing the list
+
 	closing atomic.Bool // Shutdown has saved the channel list: later saves must not overwrite it (Stop marks every channel paused)
 
 	startTime  time.Time
@@ -523,6 +527,48 @@ func (m *Manager) SaveConfig() error {
 	return nil
 }
 
+// SaveConfigSoon writes the channel list in the background and returns at once.
+//
+// SaveConfig makes the caller wait for the disk (the file is flushed before it
+// replaces the old one), and the writes are served one at a time: a click on
+// Pause, or a recording that ends, waited behind every other write in line, for
+// seconds when recordings were keeping the disk busy. Requests that arrive while a
+// write is running are merged into one more write. A failure is logged, nobody is
+// waiting for it; Shutdown still saves the list synchronously.
+func (m *Manager) SaveConfigSoon() {
+	m.saveMu.Lock()
+	m.saveDirty = true
+	if m.saveRunning {
+		m.saveMu.Unlock()
+		return
+	}
+	m.saveRunning = true
+	m.saveMu.Unlock()
+
+	go func() {
+		for {
+			m.saveMu.Lock()
+			if !m.saveDirty {
+				m.saveRunning = false
+				m.saveMu.Unlock()
+				return
+			}
+			m.saveDirty = false
+			m.saveMu.Unlock()
+			if err := m.SaveConfig(); err != nil {
+				log.Printf("ERROR save the channel list: %v", err)
+			}
+		}
+	}()
+}
+
+// savesRunning reports whether a background save is still going (tests wait for it).
+func (m *Manager) savesRunning() bool {
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	return m.saveRunning
+}
+
 func saveChannelConfig(config []*entity.ChannelConfig) error {
 	b, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
@@ -659,10 +705,7 @@ func (m *Manager) PauseChannel(channelID string) error {
 	ch := thing.(*channel.Channel)
 	ch.UserPaused()
 	ch.Pause()
-
-	if err := m.SaveConfig(); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
+	m.SaveConfigSoon() // the button must not wait for the disk
 	return nil
 }
 
@@ -675,10 +718,7 @@ func (m *Manager) ResumeChannel(channelID string) error {
 	ch := thing.(*channel.Channel)
 	ch.UserResumed()
 	ch.Resume(0)
-
-	if err := m.SaveConfig(); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
+	m.SaveConfigSoon()
 	return nil
 }
 

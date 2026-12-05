@@ -55,7 +55,7 @@ func (ch *Channel) Monitor(runID uint64) {
 			ch.StreamedAt = ts
 			ch.Config.StreamedAt = ts
 			ch.stateMu.Unlock()
-			_ = server.Manager.SaveConfig()
+			server.Manager.SaveConfigSoon()
 			ch.UpdateNow()
 		}
 	}
@@ -196,7 +196,7 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 		}
 		ch.stateMu.Unlock()
 		if changed {
-			_ = server.Manager.SaveConfig()
+			server.Manager.SaveConfigSoon()
 			if thumbChanged {
 				ch.UpdateThumb()
 			}
@@ -217,7 +217,7 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 	ch.Config.StreamedAt = ch.StreamedAt
 	ch.NumViewers = streamInfo.NumViewers
 	ch.stateMu.Unlock()
-	_ = server.Manager.SaveConfig()
+	server.Manager.SaveConfigSoon()
 	ch.Sequence = 0
 	if ch.setLiveThumbURL(streamInfo.LiveThumbURL) {
 		ch.UpdateThumb()

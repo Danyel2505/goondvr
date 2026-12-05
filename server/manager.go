@@ -26,6 +26,9 @@ type IManager interface {
 	Subscriber(w http.ResponseWriter, r *http.Request)
 	LoadConfig() error
 	SaveConfig() error
+	// SaveConfigSoon saves the channel list in the background and returns at once; use it
+	// where nobody waits for the result (a click, a recording that starts or ends).
+	SaveConfigSoon()
 	Shutdown()
 	GetChannelThumb(channelID string) string
 	// GetChannelLiveThumb returns the address of the newest live preview of the

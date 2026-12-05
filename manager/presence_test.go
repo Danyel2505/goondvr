@@ -71,6 +71,7 @@ func presenceRig(t *testing.T, campaign string, names ...string) (*Manager, *fak
 		m.Channels.Store(entity.ChannelID("chaturbate", n), ch)
 	}
 	t.Cleanup(func() {
+		waitFor(t, "the background saves to end", func() bool { return !m.savesRunning() }) // they read server.Config
 		m.Channels.Range(func(_, v any) bool {
 			ch := v.(*channel.Channel)
 			ch.Stop()

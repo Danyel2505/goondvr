@@ -27,6 +27,10 @@ var (
 	BackupKeep = 30
 )
 
+// SyncFile flushes a file to the disk. (A variable only so that tests can make
+// the disk slow.)
+var SyncFile = func(f *os.File) error { return f.Sync() }
+
 const backupDir = "backup"
 
 var (
@@ -68,7 +72,7 @@ func Replace(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
+		err = SyncFile(f)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr

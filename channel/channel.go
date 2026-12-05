@@ -442,7 +442,7 @@ func (ch *Channel) markSeenLocked() {
 // channel lock held (the writer takes them).
 func (ch *Channel) saveSoon() {
 	if server.Manager != nil {
-		_ = server.Manager.SaveConfig()
+		server.Manager.SaveConfigSoon()
 	}
 }
 

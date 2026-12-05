@@ -30,6 +30,8 @@ func (f *fakeUI) SaveConfig() error {
 	return nil
 }
 
+func (f *fakeUI) SaveConfigSoon() { _ = f.SaveConfig() }
+
 func (f *fakeUI) HasViewers() bool { return f.viewers }
 
 func (f *fakeUI) Publish(evt string, info *entity.ChannelInfo) bool {

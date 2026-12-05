@@ -288,7 +288,7 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 	}
 	e.mu.Unlock()
 	if tagsChanged || saveSeen {
-		_ = m.SaveConfig()
+		m.SaveConfigSoon()
 	}
 }
 
