@@ -386,10 +386,34 @@ func ValidatePattern(pattern string) error {
 	return err
 }
 
+// The sample path of a channel only depends on its pattern, name and site, and
+// every check compared each channel with all the others (N² samples when the list
+// is loaded), so the answers are kept: both the parsed template and the path.
+type sampleKey struct{ pattern, username, site string }
+
+var (
+	patternMu        sync.Mutex
+	patternTemplates = map[string]*template.Template{}
+	patternSamples   = map[sampleKey]string{}
+)
+
 func renderPatternSample(conf *entity.ChannelConfig) (string, error) {
-	tpl, err := template.New("filename").Parse(conf.Pattern)
-	if err != nil {
-		return "", fmt.Errorf("filename pattern error for %s (%s): %w", conf.Username, conf.Site, err)
+	key := sampleKey{conf.Pattern, conf.Username, conf.Site}
+	patternMu.Lock()
+	defer patternMu.Unlock()
+	if path, ok := patternSamples[key]; ok {
+		return path, nil
+	}
+	tpl, ok := patternTemplates[conf.Pattern]
+	if !ok {
+		var err error
+		if tpl, err = template.New("filename").Parse(conf.Pattern); err != nil {
+			return "", fmt.Errorf("filename pattern error for %s (%s): %w", conf.Username, conf.Site, err)
+		}
+		if len(patternTemplates) >= 256 { // patterns edited over and over: start again
+			clear(patternTemplates)
+		}
+		patternTemplates[conf.Pattern] = tpl
 	}
 
 	sampleTime := time.Date(2026, time.January, 2, 15, 4, 5, 0, time.UTC)
@@ -409,7 +433,12 @@ func renderPatternSample(conf *entity.ChannelConfig) (string, error) {
 	if err := tpl.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("filename pattern error for %s (%s): %w", conf.Username, conf.Site, err)
 	}
-	return filepath.Clean(buf.String()), nil
+	path := filepath.Clean(buf.String())
+	if len(patternSamples) >= 8192 {
+		clear(patternSamples)
+	}
+	patternSamples[key] = path
+	return path, nil
 }
 
 func detectPatternConflict(conf *entity.ChannelConfig, existing []*entity.ChannelConfig) error {
