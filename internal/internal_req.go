@@ -144,6 +144,7 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 
 	// Check for Cloudflare protection
 	if isCloudflareBlockedResponse(resp, b) {
+		h.paceBlocked(strings.ToLower(req.URL.Host))
 		return fail(ErrCloudflareBlocked)
 	}
 	// Check for Age Verification
@@ -186,6 +187,10 @@ func (h *Req) RedirectLocation(ctx context.Context, url string) (string, error) 
 
 // CreateRequest constructs an HTTP GET request with necessary headers.
 func (h *Req) CreateRequest(ctx context.Context, url string) (*http.Request, context.CancelFunc, error) {
+	if err := h.paceWait(ctx, hostOf(url)); err != nil { // the wait for the turn is not part of the 10 s
+		return nil, func() {}, err
+	}
+	ctx = context.WithValue(ctx, pacedKey{}, true)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // timed out after 10 seconds
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -203,6 +208,11 @@ func (h *Req) CreateRequest(ctx context.Context, url string) (*http.Request, con
 // response body as a string. This allows callers to set extra headers on the
 // request before executing it (e.g. site-specific Referer or X-Requested-With).
 func (h *Req) DoRequest(req *http.Request) (string, error) {
+	if req.Context().Value(pacedKey{}) == nil { // not made by CreateRequest
+		if err := h.paceWait(req.Context(), strings.ToLower(req.URL.Host)); err != nil {
+			return "", err
+		}
+	}
 	if server.Config.Debug {
 		dumpDebugRequest(req)
 	}
@@ -224,6 +234,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 
 	// Check for Cloudflare protection
 	if isCloudflareBlockedResponse(resp, b) {
+		h.paceBlocked(strings.ToLower(req.URL.Host))
 		return "", ErrCloudflareBlocked
 	}
 	// Check for Age Verification
