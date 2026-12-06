@@ -30,7 +30,11 @@ type Req struct {
 // opened a new one after a pause; sharing it, HTTP/2 serves all of them over one.
 // Media requests keep a transport per recording: segments are big and a lost
 // packet on a shared connection would stall all the recordings at once.
-var pageTransport = sync.OnceValue(CreateTransport)
+var pageTransport = sync.OnceValue(func() *http.Transport {
+	t := CreateTransport()
+	t.MaxIdleConnsPerHost = 32 // if a site only speaks HTTP/1.1, many channels can still keep a connection warm (the default keeps 2)
+	return t
+})
 
 // NewReq creates a new HTTP client for Chaturbate page requests.
 func NewReq() *Req {
