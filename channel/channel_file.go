@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"io/fs"
 	"log"
 	"os"
 	"os/exec"
@@ -235,17 +234,13 @@ func (ch *Channel) ScanTotalDiskUsage() {
 	prefix := ch.Config.Username
 	var total int64
 	for _, dir := range dirs {
-		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			if strings.HasPrefix(filepath.Base(path), prefix) {
-				if info, err2 := d.Info(); err2 == nil {
+		for _, f := range dirFiles(dir) {
+			if strings.HasPrefix(f.Name(), prefix) {
+				if info, err := f.Info(); err == nil {
 					total += info.Size()
 				}
 			}
-			return nil
-		})
+		}
 	}
 	ch.fileMu.Lock()
 	ch.TotalDiskUsageBytes = total
