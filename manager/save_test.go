@@ -87,3 +87,34 @@ func TestSavesAskedAtTheSameTimeAreMerged(t *testing.T) {
 		t.Fatalf("the list was not written: %v", err)
 	}
 }
+
+// The recording method chosen in the page is still there after a restart, and a settings file
+// from before the option leaves what the command line said.
+func TestRecordMethodSurvivesARestart(t *testing.T) {
+	t.Chdir(t.TempDir())
+	oldCfg := server.Config
+	t.Cleanup(func() { server.Config = oldCfg })
+
+	server.Config = &entity.Config{RecordMethod: entity.RecordOptimized}
+	if err := SaveSettings(); err != nil {
+		t.Fatal(err)
+	}
+	server.Config = &entity.Config{RecordMethod: entity.RecordClassic}
+	if err := LoadSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if server.Config.RecordMethod != entity.RecordOptimized {
+		t.Fatalf("the method was not restored: %q", server.Config.RecordMethod)
+	}
+
+	if err := os.WriteFile("conf/settings.json", []byte(`{"finalize_mode":"none"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server.Config = &entity.Config{RecordMethod: entity.RecordOptimized} // --record-method=optimized
+	if err := LoadSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if server.Config.RecordMethod != entity.RecordOptimized {
+		t.Fatalf("an old settings file must not change the method: %q", server.Config.RecordMethod)
+	}
+}
