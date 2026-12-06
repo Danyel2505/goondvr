@@ -115,6 +115,11 @@ func main() {
 				Value: "none",
 			},
 			&cli.StringFlag{
+				Name:  "record-method",
+				Usage: "How recordings are captured: classic (default) or optimized (same bytes, fewer copies, lighter on CPU and RAM)",
+				Value: "classic",
+			},
+			&cli.StringFlag{
 				Name:  "ffmpeg-encoder",
 				Usage: "FFmpeg video encoder for transcode mode (e.g. libx264, libx265, h264_nvenc)",
 				Value: "libx264",

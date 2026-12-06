@@ -305,6 +305,17 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 		ch.fileMu.Unlock()
 		return nil
 	}
+	// A requested cut closes the file in progress before this segment (the init segment is
+	// written below, as for any new file); a file that is still empty has nothing to cut.
+	var cutFilename string
+	if ch.cutNow.Swap(false) && ch.Filesize > 0 {
+		name, err := ch.rotateLocked()
+		if err != nil {
+			ch.fileMu.Unlock()
+			return err
+		}
+		cutFilename = name
+	}
 	if ch.FileExt == ".mp4" && ch.Filesize == 0 && !isMP4InitSegment(b) && len(ch.mp4InitSegment) > 0 {
 		n, err := ch.File.Write(ch.mp4InitSegment)
 		if err != nil {
@@ -329,23 +340,18 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 
 	var newFilename string
 	if shouldSwitch {
-		if err := ch.cleanupLocked(); err != nil {
-			ch.fileMu.Unlock()
-			return fmt.Errorf("next file: %w", err)
-		}
-		filename, err := ch.generateFilenameLocked()
+		name, err := ch.rotateLocked()
 		if err != nil {
 			ch.fileMu.Unlock()
 			return err
 		}
-		if err := ch.createNewFileLocked(filename, ch.FileExt); err != nil {
-			ch.fileMu.Unlock()
-			return fmt.Errorf("next file: %w", err)
-		}
-		ch.Sequence++
-		newFilename = ch.File.Name()
+		newFilename = name
 	}
 	ch.fileMu.Unlock()
+
+	if cutFilename != "" {
+		ch.Info("recording method changed, new file created: %s", cutFilename)
+	}
 
 	ch.Verbose("duration: %s, filesize: %s", formattedDuration, formattedFilesize)
 

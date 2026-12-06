@@ -25,6 +25,7 @@ func New(c *cli.Context) (*entity.Config, error) {
 		Domain:              c.String("domain"),
 		CompletedDir:        c.String("completed-dir"),
 		FinalizeMode:        entity.NormalizeFinalizeMode(c.String("finalize-mode")),
+		RecordMethod:        entity.NormalizeRecordMethod(c.String("record-method")),
 		FFmpegEncoder:       c.String("ffmpeg-encoder"),
 		FFmpegContainer:     c.String("ffmpeg-container"),
 		FFmpegQuality:       c.Int("ffmpeg-quality"),
@@ -94,6 +95,9 @@ func ApplyExplicitOverrides(cfg *entity.Config, c *cli.Context) {
 	}
 	if c.IsSet("finalize-mode") {
 		cfg.FinalizeMode = entity.NormalizeFinalizeMode(c.String("finalize-mode"))
+	}
+	if c.IsSet("record-method") {
+		cfg.RecordMethod = entity.NormalizeRecordMethod(c.String("record-method"))
 	}
 	if c.IsSet("ffmpeg-encoder") {
 		cfg.FFmpegEncoder = c.String("ffmpeg-encoder")

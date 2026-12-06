@@ -20,6 +20,7 @@ type fakeManager struct {
 	stopped         []string
 	infos           []*entity.ChannelInfo
 	resets          int
+	cuts            int
 	updatedID       string
 	updated         entity.ChannelPatch
 	updateErr       error
@@ -31,6 +32,7 @@ func (f *fakeManager) UpdateChannel(id string, p entity.ChannelPatch) error {
 }
 
 func (f *fakeManager) ResetPresence() { f.resets++ }
+func (f *fakeManager) CutRecordings() { f.cuts++ }
 
 func (f *fakeManager) StopChannel(id string) error        { f.stopped = append(f.stopped, id); return nil }
 func (f *fakeManager) ChannelInfo() []*entity.ChannelInfo { return f.infos }
@@ -263,5 +265,41 @@ func TestCardOfOneChannelInTheLayoutOfTheCookie(t *testing.T) {
 	}
 	if got := get("/api/channels", "").Body.String(); got != `["chaturbate__q"]` {
 		t.Fatalf("ids = %s", got)
+	}
+}
+
+func TestChangingTheRecordingMethodCutsTheRecordings(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Chdir(t.TempDir())
+	oldCfg, oldMgr := server.Config, server.Manager
+	server.Config = &entity.Config{Framerate: 60, Resolution: 1080, Pattern: "videos/{{.Username}}", AutoMinFreeGB: 10}
+	fm := &fakeManager{}
+	server.Manager = fm
+	t.Cleanup(func() { server.Config, server.Manager = oldCfg, oldMgr })
+	r := gin.New()
+	r.POST("/update_config", UpdateConfig)
+
+	for _, step := range []struct {
+		form string
+		want string
+		cuts int
+	}{
+		{"presence_campaign=x", "", 0},              // a form without the field leaves it alone
+		{"record_method=classic", "classic", 0},     // the default saved as classic is no change
+		{"record_method=optimized", "optimized", 1}, // a change cuts the recordings
+		{"record_method=optimized", "optimized", 1}, // the same again does not
+		{"record_method=nonsense", "classic", 2},    // an unknown value is the classic method
+		{"record_method=classic", "classic", 2},
+	} {
+		if w := postForm(r, "/update_config", step.form); w.Code != http.StatusFound {
+			t.Fatalf("%s: status %d: %s", step.form, w.Code, w.Body.String())
+		}
+		if server.Config.RecordMethod != step.want || fm.cuts != step.cuts {
+			t.Fatalf("%s: method %q, %d cuts; want %q, %d", step.form, server.Config.RecordMethod, fm.cuts, step.want, step.cuts)
+		}
+	}
+	saved, err := os.ReadFile("conf/settings.json")
+	if err != nil || !strings.Contains(string(saved), `"record_method": "classic"`) {
+		t.Fatalf("settings.json: %v\n%s", err, saved)
 	}
 }

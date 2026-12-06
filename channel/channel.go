@@ -49,6 +49,10 @@ type Channel struct {
 	// progress; the Publisher then uses uiUrgentInterval instead of uiMinInterval.
 	urgent [3]atomic.Bool
 
+	// cutNow asks the recording to close the current file before it writes the next
+	// media segment, so a changed recording method starts in a file of its own.
+	cutNow atomic.Bool
+
 	IsOnline bool
 	// Available is true while the channel is broadcasting in public, recorded
 	// or not (see availability.go). Guarded by stateMu like IsOnline.

@@ -278,6 +278,7 @@ func (s *Service) handleChannelSettingsSave(w http.ResponseWriter, r *http.Reque
 // ---- global settings (a short list of harmless ones)
 
 var finalizeModes = []Choice{{"none", "Keep the recording as it is"}, {"remux", "Remux (fast, no re-encoding)"}, {"transcode", "Transcode (slow)"}}
+var recordMethods = []Choice{{"classic", "Classic (default)"}, {"optimized", "Optimized (lighter on CPU and memory)"}}
 var containers = []Choice{{"mp4", "MP4"}, {"mkv", "MKV"}}
 var presets = []Choice{{"ultrafast", "ultrafast"}, {"superfast", "superfast"}, {"veryfast", "veryfast"}, {"faster", "faster"}, {"fast", "fast"}, {"medium", "medium"}, {"slow", "slow"}}
 
@@ -290,6 +291,7 @@ func globalFields(c *entity.Config) []Field {
 		intF("Automatic", "auto_min_free_gb", "Free disk space needed to start automatically (GB)", "", 1, 100000, c.AutoMinFreeGB),
 		intF("Automatic", "presence_interval", "Look for channels on air every (seconds)", "0 = the default (60)", 0, 3600, c.PresenceInterval),
 		choiceF("Files", "finalize_mode", "When a recording ends", "", finalizeModes, entity.NormalizeFinalizeMode(c.FinalizeMode)),
+		choiceF("Files", "record_method", "Recording method", "A change starts a new file", recordMethods, entity.NormalizeRecordMethod(c.RecordMethod)),
 		choiceF("Files", "ffmpeg_container", "Container", "", containers, c.FFmpegContainer),
 		intF("Files", "ffmpeg_quality", "Transcode quality (lower = better)", "CRF, 0 to 51", 0, 51, c.FFmpegQuality),
 		choiceF("Files", "ffmpeg_preset", "Transcode speed", "", presets, c.FFmpegPreset),
@@ -337,6 +339,7 @@ func (s *Service) handleGlobalSettingsSave(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "look for channels every 20 to 3600 seconds (or 0 for the default)")
 		return
 	}
+	cut := false
 	for k, v := range vals {
 		switch k {
 		case "default_resolution":
@@ -353,6 +356,10 @@ func (s *Service) handleGlobalSettingsSave(w http.ResponseWriter, r *http.Reques
 			c.PresenceInterval = v.(int)
 		case "finalize_mode":
 			c.FinalizeMode = entity.NormalizeFinalizeMode(v.(string))
+		case "record_method":
+			method := entity.NormalizeRecordMethod(v.(string))
+			cut = cut || method != entity.NormalizeRecordMethod(c.RecordMethod)
+			c.RecordMethod = method
 		case "ffmpeg_container":
 			c.FFmpegContainer = v.(string)
 		case "ffmpeg_quality":
@@ -378,6 +385,9 @@ func (s *Service) handleGlobalSettingsSave(w http.ResponseWriter, r *http.Reques
 	}
 	if _, ok := vals["presence_interval"]; ok {
 		server.Manager.ResetPresence()
+	}
+	if cut {
+		server.Manager.CutRecordings()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

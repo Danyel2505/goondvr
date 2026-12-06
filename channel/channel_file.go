@@ -55,6 +55,26 @@ func (ch *Channel) NextFile(ext string) error {
 	return nil
 }
 
+// rotateLocked closes the file in progress and opens the next one of the sequence; it
+// returns the name of the new file. fileMu must be held.
+func (ch *Channel) rotateLocked() (string, error) {
+	if err := ch.cleanupLocked(); err != nil {
+		return "", fmt.Errorf("next file: %w", err)
+	}
+	filename, err := ch.generateFilenameLocked()
+	if err != nil {
+		return "", err
+	}
+	if err := ch.createNewFileLocked(filename, ch.FileExt); err != nil {
+		return "", fmt.Errorf("next file: %w", err)
+	}
+	ch.Sequence++
+	return ch.File.Name(), nil
+}
+
+// RequestCut asks the recording to continue in a new file, started at the next segment.
+func (ch *Channel) RequestCut() { ch.cutNow.Store(true) }
+
 // Cleanup cleans the file and resets it, called when the stream errors out or before next file was created.
 func (ch *Channel) Cleanup() error {
 	ch.fileMu.Lock()

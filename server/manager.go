@@ -44,6 +44,9 @@ type IManager interface {
 	// DetectModels asks the image detector (the one in the settings, or the one described by override
 	// when it is not nil) which models it has; it also proves that the address and token work.
 	DetectModels(ctx context.Context, override *DetectSettings) DetectModelsResponse
+	// CutRecordings makes every recording in progress continue in a new file, started at its
+	// next segment (the recording method changed).
+	CutRecordings()
 	// HasViewers reports whether any browser has the web UI open, so that work
 	// done only for the sake of the UI (renewing previews) can be skipped.
 	HasViewers() bool

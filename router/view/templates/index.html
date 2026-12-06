@@ -578,6 +578,21 @@
                         </div>
 
                         <div class="settings-pane" role="tabpanel" id="sp-files" data-pane="files" hidden>
+                        <!-- Recording method -->
+                        <div class="ts-control is-wide has-top-spaced-large">
+                            <div class="label">{{ t $.Lang "Recording method" }}</div>
+                            <div class="content">
+                                <div class="ts-select">
+                                    <select name="record_method">
+                                        <option value="classic" {{ if ne .Config.RecordMethod "optimized" }}selected{{ end }}>{{ t $.Lang "Classic (default)" }}</option>
+                                        <option value="optimized" {{ if eq .Config.RecordMethod "optimized" }}selected{{ end }}>{{ t $.Lang "Optimized" }}</option>
+                                    </select>
+                                </div>
+                                <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "Optimized saves the same video with fewer copies in memory: less CPU and RAM with many channels. The file size does not change. Changing the method closes the recordings in progress and continues them in a new file." }}</div>
+                            </div>
+                        </div>
+                        <!-- / Recording method -->
+
                         <!-- Completed Directory -->
                         <div class="ts-control is-wide has-top-spaced-large">
                             <div class="label">{{ t $.Lang "Completed Directory" }}</div>

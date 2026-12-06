@@ -107,6 +107,7 @@ type settings struct {
 	BrowserBootstrapURL string `json:"browser_bootstrap_url,omitempty"`
 	CompletedDir        string `json:"completed_dir,omitempty"`
 	FinalizeMode        string `json:"finalize_mode,omitempty"`
+	RecordMethod        string `json:"record_method,omitempty"`
 	FFmpegEncoder       string `json:"ffmpeg_encoder,omitempty"`
 	FFmpegContainer     string `json:"ffmpeg_container,omitempty"`
 	FFmpegQuality       int    `json:"ffmpeg_quality,omitempty"`
@@ -204,6 +205,7 @@ func SaveSettings() error {
 		BrowserBootstrapURL: server.Config.BrowserBootstrapURL,
 		CompletedDir:        server.Config.CompletedDir,
 		FinalizeMode:        server.Config.FinalizeMode,
+		RecordMethod:        server.Config.RecordMethod,
 		FFmpegEncoder:       server.Config.FFmpegEncoder,
 		FFmpegContainer:     server.Config.FFmpegContainer,
 		FFmpegQuality:       server.Config.FFmpegQuality,
@@ -293,6 +295,9 @@ func LoadSettings() error {
 	server.Config.NtfyToken = s.NtfyToken
 	server.Config.CompletedDir = s.CompletedDir
 	server.Config.FinalizeMode = entity.NormalizeFinalizeMode(s.FinalizeMode)
+	if s.RecordMethod != "" { // an old settings file keeps what the flag said
+		server.Config.RecordMethod = entity.NormalizeRecordMethod(s.RecordMethod)
+	}
 	server.Config.FFmpegEncoder = s.FFmpegEncoder
 	server.Config.FFmpegContainer = s.FFmpegContainer
 	server.Config.FFmpegQuality = s.FFmpegQuality
@@ -752,6 +757,14 @@ func (m *Manager) ResumeChannel(channelID string) error {
 }
 
 // ChannelInfo returns a list of channel information for the web UI.
+// CutRecordings makes every recording in progress continue in a new file.
+func (m *Manager) CutRecordings() {
+	m.Channels.Range(func(_, value any) bool {
+		value.(*channel.Channel).RequestCut()
+		return true
+	})
+}
+
 func (m *Manager) ChannelInfo() []*entity.ChannelInfo {
 	var channels []*entity.ChannelInfo
 

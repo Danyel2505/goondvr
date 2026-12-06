@@ -165,6 +165,24 @@ func NormalizeFinalizeMode(mode string) string {
 	}
 }
 
+// Recording methods: "classic" is the original capture path (the default); "optimized"
+// writes the same bytes with fewer copies and reused buffers.
+const (
+	RecordClassic   = "classic"
+	RecordOptimized = "optimized"
+)
+
+// NormalizeRecordMethod returns a supported recording method.
+func NormalizeRecordMethod(m string) string {
+	if strings.ToLower(strings.TrimSpace(m)) == RecordOptimized {
+		return RecordOptimized
+	}
+	return RecordClassic
+}
+
+// LeanRecording reports whether the optimized recording method is selected.
+func (c *Config) LeanRecording() bool { return c != nil && c.RecordMethod == RecordOptimized }
+
 // NormalizeBrowserMode returns a supported browser fetch mode.
 func NormalizeBrowserMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
@@ -244,6 +262,7 @@ type Config struct {
 	Domain              string
 	CompletedDir        string
 	FinalizeMode        string
+	RecordMethod        string
 	FFmpegEncoder       string
 	FFmpegContainer     string
 	FFmpegQuality       int

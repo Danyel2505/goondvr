@@ -352,6 +352,7 @@ type UpdateConfigRequest struct {
 	BrowserBootstrapURL string `form:"browser_bootstrap_url"`
 	CompletedDir        string `form:"completed_dir"`
 	FinalizeMode        string `form:"finalize_mode"`
+	RecordMethod        string `form:"record_method"`
 	FFmpegEncoder       string `form:"ffmpeg_encoder"`
 	FFmpegContainer     string `form:"ffmpeg_container"`
 	FFmpegQuality       int    `form:"ffmpeg_quality"`
@@ -420,6 +421,14 @@ func UpdateConfig(c *gin.Context) {
 	server.Config.BrowserBootstrapURL = strings.TrimSpace(req.BrowserBootstrapURL)
 	server.Config.CompletedDir = req.CompletedDir
 	server.Config.FinalizeMode = entity.NormalizeFinalizeMode(req.FinalizeMode)
+	if req.RecordMethod != "" {
+		method := entity.NormalizeRecordMethod(req.RecordMethod)
+		changed := method != entity.NormalizeRecordMethod(server.Config.RecordMethod)
+		server.Config.RecordMethod = method
+		if changed {
+			server.Manager.CutRecordings() // the recordings go on in a file of the new method
+		}
+	}
 	server.Config.FFmpegEncoder = req.FFmpegEncoder
 	if req.FFmpegContainer == "mkv" {
 		server.Config.FFmpegContainer = "mkv"
