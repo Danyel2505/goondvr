@@ -42,6 +42,11 @@ func FormatFilesize(filesize int) string {
 	}
 }
 
+var (
+	reLLHLSSeq = regexp.MustCompile(`seg_\d+_(\d+)_`)
+	reTSSeq    = regexp.MustCompile(`_(\d+)\.ts$`)
+)
+
 // SegmentSeq extracts the segment sequence number from a URI.
 // Handles both legacy .ts segments (e.g. chunk_12345.ts) and
 // LL-HLS .m4s segments (e.g. seg_4_10879_video_..._llhls.m4s).
@@ -53,16 +58,14 @@ func SegmentSeq(filename string) int {
 	}
 	// LL-HLS fMP4: seg_<id>_<seq>_<type>_..._llhls.m4s
 	if strings.HasSuffix(clean, ".m4s") {
-		re := regexp.MustCompile(`seg_\d+_(\d+)_`)
-		if match := re.FindStringSubmatch(clean); len(match) > 1 {
+		if match := reLLHLSSeq.FindStringSubmatch(clean); len(match) > 1 {
 			if n, err := strconv.Atoi(match[1]); err == nil {
 				return n
 			}
 		}
 	}
 	// Legacy HLS: _<seq>.ts
-	re := regexp.MustCompile(`_(\d+)\.ts$`)
-	if match := re.FindStringSubmatch(clean); len(match) > 1 {
+	if match := reTSSeq.FindStringSubmatch(clean); len(match) > 1 {
 		if n, err := strconv.Atoi(match[1]); err == nil {
 			return n
 		}

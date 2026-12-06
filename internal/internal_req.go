@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/HeapOfChaos/goondvr/server"
@@ -23,11 +24,19 @@ type Req struct {
 	referer string // CDN Referer/Origin override; only used when isMedia is true
 }
 
+// pageTransport carries the page requests of every channel and of the presence
+// engine. Each channel used to have a transport of its own, so each kept its own
+// connection (and its two goroutines and TLS buffers) open to the same site, and
+// opened a new one after a pause; sharing it, HTTP/2 serves all of them over one.
+// Media requests keep a transport per recording: segments are big and a lost
+// packet on a shared connection would stall all the recordings at once.
+var pageTransport = sync.OnceValue(CreateTransport)
+
 // NewReq creates a new HTTP client for Chaturbate page requests.
 func NewReq() *Req {
 	return &Req{
 		client: &http.Client{
-			Transport: CreateTransport(),
+			Transport: pageTransport(),
 		},
 	}
 }
@@ -99,7 +108,7 @@ func (h *Req) GetBytes(ctx context.Context, url string) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 
-	b, err := io.ReadAll(resp.Body)
+	b, err := readBody(resp)
 	if err != nil {
 		return nil, fmt.Errorf("read body: %w", err)
 	}
@@ -113,7 +122,7 @@ func (h *Req) GetBytes(ctx context.Context, url string) ([]byte, error) {
 		return nil, ErrCloudflareBlocked
 	}
 	// Check for Age Verification
-	if bytes.Contains(b, []byte("Verify your age")) {
+	if mayBePage(resp, b) && bytes.Contains(b, []byte("Verify your age")) {
 		return nil, ErrAgeVerification
 	}
 
@@ -179,7 +188,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	b, err := io.ReadAll(resp.Body)
+	b, err := readBody(resp)
 	if err != nil {
 		return "", fmt.Errorf("read body: %w", err)
 	}
@@ -193,7 +202,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 		return "", ErrCloudflareBlocked
 	}
 	// Check for Age Verification
-	if bytes.Contains(b, []byte("Verify your age")) {
+	if mayBePage(resp, b) && bytes.Contains(b, []byte("Verify your age")) {
 		return "", ErrAgeVerification
 	}
 
@@ -534,11 +543,38 @@ func isCloudflareBlockPage(resp *http.Response, body []byte) bool {
 		(strings.Contains(content, "cloudflare") && looksLikeHTMLResponse(resp, body))
 }
 
+// maxPageBytes is the largest answer that can be a challenge or age-verification
+// page (they are a few hundred KB of HTML at most).
+const maxPageBytes = 1 << 20
+
+// mayBePage reports whether a body is worth searching for the text of a challenge
+// or age-verification page. A video segment is not: searching it meant copying it
+// to a string, lower-casing it and reading it seven times, ten times its size in
+// garbage for every segment of every channel being recorded.
+func mayBePage(resp *http.Response, body []byte) bool {
+	if len(body) > maxPageBytes {
+		return false
+	}
+	ct := resp.Header.Get("Content-Type")
+	return !(len(ct) >= 6 && (strings.EqualFold(ct[:6], "video/") || strings.EqualFold(ct[:6], "audio/")))
+}
+
+// readBody reads a whole answer. With a known length the buffer is made once at
+// its final size (io.ReadAll grows it from 512 bytes, copying it again and again).
+func readBody(resp *http.Response) ([]byte, error) {
+	if n := resp.ContentLength; n > 0 && n <= 64<<20 { // a server that lies about its size cannot make us reserve more
+		buf := bytes.NewBuffer(make([]byte, 0, n+bytes.MinRead))
+		_, err := buf.ReadFrom(resp.Body)
+		return buf.Bytes(), err
+	}
+	return io.ReadAll(resp.Body)
+}
+
 func isCloudflareBlockedResponse(resp *http.Response, body []byte) bool {
 	if resp == nil {
 		return false
 	}
-	if isCloudflareBlockPage(resp, body) {
+	if mayBePage(resp, body) && isCloudflareBlockPage(resp, body) {
 		return true
 	}
 	if resp.StatusCode == http.StatusTeapot {
