@@ -57,9 +57,8 @@ var (
 	presenceIdlePoll = 5 * time.Second // how often it looks for work when idle
 )
 
-// presenceCFQuiet is how long after the last Cloudflare block reported by a
-// channel the engine stays silent.
-const presenceCFQuiet = 5 * time.Minute
+// presenceCFQuiet is how long a Cloudflare block reported by a channel counts as recent.
+const presenceCFQuiet = 2 * time.Minute
 
 // listState is what the engine knows about the list of one site.
 type listState struct {
@@ -414,17 +413,28 @@ func probeSpacing(n, batch int, firstRound bool) time.Duration {
 	return d
 }
 
-// cloudflareBlockedRecently reports whether any channel was blocked by
-// Cloudflare in the last presenceCFQuiet.
+// cloudflareBlockedRecently reports whether Cloudflare is blocking many channels at once (as
+// many as CFGlobalThreshold, and at least a tenth of them), in which case more requests would
+// only make it worse. One blocked channel must not silence the others: it retries on its own.
 func (m *Manager) cloudflareBlockedRecently() bool {
+	blocked := 0
 	m.cfBlocksMu.Lock()
-	defer m.cfBlocksMu.Unlock()
 	for _, t := range m.cfBlocks {
 		if time.Since(t) < presenceCFQuiet {
-			return true
+			blocked++
 		}
 	}
-	return false
+	m.cfBlocksMu.Unlock()
+	if blocked == 0 {
+		return false
+	}
+	total := 0
+	m.Channels.Range(func(_, _ any) bool { total++; return true })
+	need := 3
+	if server.Config != nil && server.Config.CFGlobalThreshold > 0 {
+		need = server.Config.CFGlobalThreshold
+	}
+	return blocked >= max(need, total/10)
 }
 
 // PresenceStatus says how the "on air" marks are being kept up to date.

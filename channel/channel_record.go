@@ -120,7 +120,7 @@ func (ch *Channel) Monitor(runID uint64) {
 					)
 				}
 				server.Manager.ReportCFBlock(ch.Config.Username)
-				ch.Info("channel was blocked by Cloudflare; try with `-cookies` and `-user-agent`? try again in %d min(s)", server.Config.Interval)
+				ch.Info("channel was blocked by Cloudflare; try with `-cookies` and `-user-agent`? trying again in about %s", cfRetryDelay(ch.CFBlockCount, time.Duration(server.Config.Interval)*time.Minute).Round(time.Second))
 			} else if errors.Is(err, internal.ErrAgeVerification) {
 				ch.Info("age verification required; pass cookies with `-cookies` to authenticate, try again in %d min(s)", server.Config.Interval)
 			} else if errors.Is(err, internal.ErrRoomPasswordRequired) {
@@ -132,6 +132,12 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 		}
 		delayFn := func(_ uint, err error, _ *retry.Config) time.Duration {
+			if errors.Is(err, internal.ErrCloudflareBlocked) {
+				// This channel tries again on its own, sooner than a whole interval, and
+				// ever less often while the block lasts; the others are not held back.
+				d := cfRetryDelay(ch.CFBlockCount, time.Duration(server.Config.Interval)*time.Minute)
+				return d - d/5 + time.Duration(rand.Int63n(int64(d/5)*2+1)) // ±20 %
+			}
 			if isExpectedOffline(err) {
 				base := time.Duration(server.Config.Interval) * time.Minute
 				jitter := time.Duration(rand.Int63n(int64(base/5))) - base/10 // ±10% of interval
@@ -363,4 +369,14 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 		return nil
 	}
 	return nil
+}
+
+// cfRetryDelay is how long a channel waits to ask again after its nth Cloudflare block in a
+// row: 30 s, then twice as long each time, never more than the interval between checks.
+func cfRetryDelay(n int, interval time.Duration) time.Duration {
+	d := 30 * time.Second
+	for i := 1; i < n && d < interval; i++ {
+		d *= 2
+	}
+	return min(d, max(interval, 30*time.Second))
 }

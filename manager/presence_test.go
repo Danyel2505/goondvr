@@ -211,15 +211,33 @@ func TestPresenceDoubleChecksAChannelTheListLost(t *testing.T) {
 	}
 }
 
-func TestPresenceStaysSilentWhileCloudflareBlocks(t *testing.T) {
+func TestPresenceStaysSilentWhileCloudflareBlocksManyChannels(t *testing.T) {
 	m, f, req := presenceRig(t, "camp", "alice")
 	f.listBody = `{"count":1,"results":[{"username":"alice","current_show":"public"}]}`
-	m.cfBlocks["someone"] = time.Now()
+	for _, n := range []string{"one", "two", "three"} { // as many as the default threshold
+		m.cfBlocks[n] = time.Now()
+	}
 	if d := m.presenceStep(req); d != presenceIdlePoll {
 		t.Fatalf("wait = %v", d)
 	}
 	if f.listCalls.Load() != 0 || f.roomCalls.Load() != 0 {
-		t.Fatal("no request while Cloudflare is blocking")
+		t.Fatal("no request while Cloudflare is blocking many channels")
+	}
+}
+
+// One channel that is blocked must not stop the others from being looked at.
+func TestOneBlockedChannelDoesNotSilenceThePresence(t *testing.T) {
+	m, f, req := presenceRig(t, "camp", "alice")
+	f.listBody = `{"count":1,"results":[{"username":"alice","current_show":"public"}]}`
+	m.cfBlocks["someone"] = time.Now()
+	m.cfBlocks["someone else"] = time.Now()
+	m.presenceStep(req)
+	if f.listCalls.Load() == 0 || !onAir(m, "alice") {
+		t.Fatal("two blocked channels must not silence the list")
+	}
+	m.cfBlocks["third"] = time.Now().Add(-presenceCFQuiet - time.Second) // old news
+	if m.cloudflareBlockedRecently() {
+		t.Fatal("a block older than the quiet time does not count")
 	}
 }
 
