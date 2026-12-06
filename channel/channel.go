@@ -90,6 +90,8 @@ type Channel struct {
 	Logs   []string
 
 	fileMu        sync.RWMutex
+	viewMu        sync.Mutex // guards lastView (see fileView); taken alone, never with another lock held
+	lastView      fileState
 	finalizeMu    sync.Mutex
 	finalizeWG    sync.WaitGroup
 	finalizeCount int
@@ -272,17 +274,43 @@ func RankOf(online, onAir, paused bool) int {
 	return RankPaused
 }
 
+// fileState is what the card shows about the recording file.
+type fileState struct {
+	name     string
+	duration float64 // seconds
+	filesize int     // bytes
+	total    int64   // bytes across all the recordings of the channel
+}
+
+// fileView reads the recording file's numbers for the card without waiting.
+//
+// fileMu is held while a segment is written and while a recording is flushed and
+// closed, which takes seconds when the disk is busy; the card (and the answer to
+// the Pause button with it) used to wait for that. When the lock is busy the
+// numbers of the last look are shown: the update that follows every write shows
+// the new ones.
+func (ch *Channel) fileView() fileState {
+	if ch.fileMu.TryRLock() {
+		var v fileState
+		if ch.File != nil {
+			v.name = ch.File.Name()
+		}
+		v.duration, v.filesize, v.total = ch.Duration, ch.Filesize, ch.TotalDiskUsageBytes
+		ch.fileMu.RUnlock()
+		ch.viewMu.Lock()
+		ch.lastView = v
+		ch.viewMu.Unlock()
+		return v
+	}
+	ch.viewMu.Lock()
+	defer ch.viewMu.Unlock()
+	return ch.lastView
+}
+
 // ExportInfo exports the channel information as a ChannelInfo struct.
 func (ch *Channel) ExportInfo() *entity.ChannelInfo {
-	var filename string
-	ch.fileMu.RLock()
-	if ch.File != nil {
-		filename = ch.File.Name()
-	}
-	duration := ch.Duration
-	filesize := ch.Filesize
-	totalDiskUsageBytes := ch.TotalDiskUsageBytes
-	ch.fileMu.RUnlock()
+	file := ch.fileView()
+	filename, duration, filesize, totalDiskUsageBytes := file.name, file.duration, file.filesize, file.total
 	ch.stateMu.RLock()
 	isOnline, roomTitle, gender, numViewers := ch.IsOnline, ch.RoomTitle, ch.Gender, ch.NumViewers
 	available := ch.Available || ch.IsOnline
