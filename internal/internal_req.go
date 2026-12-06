@@ -92,6 +92,16 @@ func (h *Req) Get(ctx context.Context, url string) (string, error) {
 
 // GetBytes sends an HTTP GET request and returns the response as a byte slice.
 func (h *Req) GetBytes(ctx context.Context, url string) ([]byte, error) {
+	return h.get(ctx, url, false)
+}
+
+// GetSegmentBytes is GetBytes for a media segment, read into a buffer of the pool of the
+// optimized recording method; the caller gives it back with PutSegBuf when it is done.
+func (h *Req) GetSegmentBytes(ctx context.Context, url string) ([]byte, error) {
+	return h.get(ctx, url, true)
+}
+
+func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) {
 	req, cancel, err := h.CreateRequest(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("new request: %w", err)
@@ -112,9 +122,20 @@ func (h *Req) GetBytes(ctx context.Context, url string) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 
-	b, err := readBody(resp)
+	var b []byte
+	if pooled {
+		b, err = readBodyPooled(resp.Body, resp.ContentLength)
+	} else {
+		b, err = readBody(resp)
+	}
+	fail := func(e error) ([]byte, error) {
+		if pooled {
+			PutSegBuf(b)
+		}
+		return nil, e
+	}
 	if err != nil {
-		return nil, fmt.Errorf("read body: %w", err)
+		return fail(fmt.Errorf("read body: %w", err))
 	}
 
 	if server.Config.Debug && shouldDumpDebugResponse(resp, b) {
@@ -123,15 +144,15 @@ func (h *Req) GetBytes(ctx context.Context, url string) ([]byte, error) {
 
 	// Check for Cloudflare protection
 	if isCloudflareBlockedResponse(resp, b) {
-		return nil, ErrCloudflareBlocked
+		return fail(ErrCloudflareBlocked)
 	}
 	// Check for Age Verification
 	if mayBePage(resp, b) && bytes.Contains(b, []byte("Verify your age")) {
-		return nil, ErrAgeVerification
+		return fail(ErrAgeVerification)
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("forbidden: %w", ErrPrivateStream)
+		return fail(fmt.Errorf("forbidden: %w", ErrPrivateStream))
 	}
 
 	return b, err
