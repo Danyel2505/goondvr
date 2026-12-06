@@ -1,12 +1,17 @@
 package chaturbate
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"slices"
 	"sort"
+
+	"github.com/HeapOfChaos/goondvr/internal"
+	"github.com/HeapOfChaos/goondvr/server"
 )
 
 // mp4RawBox is a parsed MP4 box (header + payload as a single byte slice).
@@ -442,8 +447,12 @@ func zeroDurationsInTrak(trakBox []byte) []byte {
 // references changed to 2.  This covers tfhd inside moof/traf and also any
 // top-level sidx.reference_ID box (CMAF segments often start with sidx).
 func rewriteAudioMoofTrackID(data []byte) []byte {
-	result := make([]byte, len(data))
-	copy(result, data)
+	return rewriteAudioMoofTrackIDInPlace(slices.Clone(data))
+}
+
+// rewriteAudioMoofTrackIDInPlace is rewriteAudioMoofTrackID for a buffer that belongs to
+// the caller: the optimized recording method changes it where it is instead of copying it.
+func rewriteAudioMoofTrackIDInPlace(result []byte) []byte {
 	pos := 0
 	for pos+8 <= len(result) {
 		size := int(binary.BigEndian.Uint32(result[pos:]))
@@ -836,10 +845,15 @@ func shiftSegmentTfdt(data []byte, trackID uint32, base uint64) []byte {
 	if base == 0 {
 		return data
 	}
-	result := make([]byte, len(data))
-	copy(result, data)
-	normaliseTfdt(result, map[uint32]uint64{trackID: base})
-	return result
+	return shiftSegmentTfdtInPlace(slices.Clone(data), trackID, base)
+}
+
+// shiftSegmentTfdtInPlace is shiftSegmentTfdt for a buffer that belongs to the caller.
+func shiftSegmentTfdtInPlace(data []byte, trackID uint32, base uint64) []byte {
+	if base != 0 {
+		normaliseTfdt(data, map[uint32]uint64{trackID: base})
+	}
+	return data
 }
 
 // shiftSegmentAllTracks returns a copy of data with tfdt normalised for ALL
@@ -849,10 +863,15 @@ func shiftSegmentAllTracks(data []byte, baseTimes map[uint32]uint64) []byte {
 	if len(baseTimes) == 0 {
 		return data
 	}
-	result := make([]byte, len(data))
-	copy(result, data)
-	normaliseTfdt(result, baseTimes)
-	return result
+	return shiftSegmentAllTracksInPlace(slices.Clone(data), baseTimes)
+}
+
+// shiftSegmentAllTracksInPlace is shiftSegmentAllTracks for a buffer that belongs to the caller.
+func shiftSegmentAllTracksInPlace(data []byte, baseTimes map[uint32]uint64) []byte {
+	if len(baseTimes) > 0 {
+		normaliseTfdt(data, baseTimes)
+	}
+	return data
 }
 
 // extractAllTrackBaseTimes returns the tfdt base times for every traf in the
@@ -1080,4 +1099,94 @@ func buildMFRO(mfraSize uint32) []byte {
 	// b[8:12] version+flags = 0
 	binary.BigEndian.PutUint32(b[12:], mfraSize)
 	return b
+}
+
+// lean reports whether the optimized recording method is selected. It is read for every
+// segment, so a change of the setting takes effect at the next one.
+func lean() bool { return server.Config.LeanRecording() }
+
+// fetchSegment downloads a media segment; the optimized method reads it into a pooled buffer.
+func fetchSegment(ctx context.Context, client *internal.Req, url string) ([]byte, error) {
+	if lean() {
+		return client.GetSegmentBytes(ctx, url)
+	}
+	return client.GetBytes(ctx, url)
+}
+
+// releaseSegment gives the buffer of a segment back once the segment is written (the classic
+// method leaves it to the collector).
+func releaseSegment(b []byte) {
+	if lean() {
+		internal.PutSegBuf(b)
+	}
+}
+
+// The three helpers below are only for buffers that belong to the caller and are not used
+// again: the optimized method changes them where they are, the classic one copies first.
+func audioToTrack2(b []byte) []byte {
+	if lean() {
+		return rewriteAudioMoofTrackIDInPlace(b)
+	}
+	return rewriteAudioMoofTrackID(b)
+}
+
+func shiftTfdt(b []byte, trackID uint32, base uint64) []byte {
+	if lean() {
+		return shiftSegmentTfdtInPlace(b, trackID, base)
+	}
+	return shiftSegmentTfdt(b, trackID, base)
+}
+
+func shiftAllTracks(b []byte, baseTimes map[uint32]uint64) []byte {
+	if lean() {
+		return shiftSegmentAllTracksInPlace(b, baseTimes)
+	}
+	return shiftSegmentAllTracks(b, baseTimes)
+}
+
+// writeMuxed hands the handler the chunk of one segment time: its video and its audio, the
+// audio on track 2 and both shifted to start at zero. The classic method builds it out of
+// copies; the optimized one patches the segments where they are and joins them once, in a
+// pooled buffer, which it gives back with the segments when the handler is done (the handler
+// copies what it keeps).
+func writeMuxed(handler WatchHandler, rawVideo, rawAudio []byte, videoShift, audioShift uint64, duration float64) error {
+	if !lean() {
+		var chunk []byte
+		if rawVideo != nil {
+			chunk = append(chunk, shiftSegmentTfdt(rawVideo, 1, videoShift)...)
+		}
+		if rawAudio != nil {
+			audio := rewriteAudioMoofTrackID(rawAudio)
+			audio = shiftSegmentTfdt(audio, 2, audioShift)
+			chunk = append(chunk, audio...)
+		}
+		if len(chunk) == 0 {
+			return nil
+		}
+		return handler(chunk, duration)
+	}
+
+	if rawVideo != nil {
+		rawVideo = shiftSegmentTfdtInPlace(rawVideo, 1, videoShift)
+	}
+	if rawAudio != nil {
+		rawAudio = shiftSegmentTfdtInPlace(rewriteAudioMoofTrackIDInPlace(rawAudio), 2, audioShift)
+	}
+	defer internal.PutSegBuf(rawVideo)
+	defer internal.PutSegBuf(rawAudio)
+
+	chunk := rawVideo
+	switch {
+	case len(rawAudio) == 0:
+	case len(rawVideo) == 0:
+		chunk = rawAudio
+	default:
+		chunk = append(internal.SegBuf(len(rawVideo)+len(rawAudio)), rawVideo...)
+		chunk = append(chunk, rawAudio...)
+		defer internal.PutSegBuf(chunk)
+	}
+	if len(chunk) == 0 {
+		return nil
+	}
+	return handler(chunk, duration)
 }

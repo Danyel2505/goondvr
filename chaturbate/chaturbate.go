@@ -895,7 +895,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 			lastSeq = seq
 
 			pipeline := func() ([]byte, error) {
-				return client.GetBytes(ctx, resolveHLSURL(p.RootURL, v.URI))
+				return fetchSegment(ctx, client, resolveHLSURL(p.RootURL, v.URI))
 			}
 			resp, err := retry.DoWithData(
 				pipeline,
@@ -924,11 +924,12 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 				trackBaseTimes = extractAllTrackBaseTimes(resp)
 			}
 			if trackBaseTimes != nil {
-				resp = shiftSegmentAllTracks(resp, trackBaseTimes)
+				resp = shiftAllTracks(resp, trackBaseTimes)
 			}
 			if err := handler(resp, v.Duration); err != nil {
 				return fmt.Errorf("handler: %w", err)
 			}
+			releaseSegment(resp)
 		}
 
 		if err := sleepCtx(ctx, 1*time.Second); err != nil {
@@ -1003,19 +1004,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 	}
 
 	writeMuxedChunk := func(rawVideo, rawAudio []byte, duration float64) error {
-		var chunk []byte
-		if rawVideo != nil {
-			chunk = append(chunk, shiftSegmentTfdt(rawVideo, 1, videoShift)...)
-		}
-		if rawAudio != nil {
-			audio := rewriteAudioMoofTrackID(rawAudio)
-			audio = shiftSegmentTfdt(audio, 2, audioShift)
-			chunk = append(chunk, audio...)
-		}
-		if len(chunk) == 0 {
-			return nil
-		}
-		return handler(chunk, duration)
+		return writeMuxed(handler, rawVideo, rawAudio, videoShift, audioShift, duration)
 	}
 
 	for {
@@ -1234,7 +1223,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 					vseg := newVideoSegs[i]
 					vsegURL := vseg.url
 					segBytes, err := retry.DoWithData(
-						func() ([]byte, error) { return client.GetBytes(ctx, vsegURL) },
+						func() ([]byte, error) { return fetchSegment(ctx, client, vsegURL) },
 						retry.Context(ctx),
 						retry.Attempts(3),
 						retry.Delay(600*time.Millisecond),
@@ -1255,7 +1244,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 					aseg := newAudioSegs[i]
 					asegURL := aseg.url
 					segBytes, err := retry.DoWithData(
-						func() ([]byte, error) { return client.GetBytes(ctx, asegURL) },
+						func() ([]byte, error) { return fetchSegment(ctx, client, asegURL) },
 						retry.Context(ctx),
 						retry.Attempts(3),
 						retry.Delay(600*time.Millisecond),
@@ -1362,7 +1351,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 				track:    "audio",
 				time:     rawTfdt,
 				duration: 0,
-				data:     rewriteAudioMoofTrackID(segBytes),
+				data:     audioToTrack2(segBytes),
 			})
 		}
 
@@ -1391,14 +1380,14 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 				} else {
 					pendingStripchat[i].time = 0
 				}
-				pendingStripchat[i].data = shiftSegmentTfdt(pendingStripchat[i].data, 1, videoShift)
+				pendingStripchat[i].data = shiftTfdt(pendingStripchat[i].data, 1, videoShift)
 			} else {
 				if pendingStripchat[i].time >= audioShift {
 					pendingStripchat[i].time -= audioShift
 				} else {
 					pendingStripchat[i].time = 0
 				}
-				pendingStripchat[i].data = shiftSegmentTfdt(pendingStripchat[i].data, 2, audioShift)
+				pendingStripchat[i].data = shiftTfdt(pendingStripchat[i].data, 2, audioShift)
 			}
 		}
 
