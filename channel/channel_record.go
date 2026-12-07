@@ -37,7 +37,8 @@ func (ch *Channel) Monitor(runID uint64) {
 	// Context of this run, created when the run was started: Pause/Stop cancel
 	// it, and every network call below honours it.
 	ctx := ch.runContext()
-	if ch.urgentFirst.Swap(false) {
+	justAdded := ch.urgentFirst.Swap(false)
+	if justAdded {
 		ctx = internal.UrgentFor(ctx, 3) // last broadcast, stream, and one more if the site asks twice
 	}
 
@@ -51,20 +52,12 @@ func (ch *Channel) Monitor(runID uint64) {
 	// Seed total disk usage in the background so the UI shows it immediately.
 	ch.scanAsync()
 
-	// Seed StreamedAt from the site API if we haven't seen this channel stream yet.
+	// Seed StreamedAt from the site API if we haven't seen this channel stream yet. It is only a
+	// date for the card, so it goes after the first look at the channel (see pipeline below):
+	// asked first, it doubled the wait of every new channel in the line at start-up.
 	ch.stateMu.RLock()
 	needStreamedAt := ch.StreamedAt == 0
 	ch.stateMu.RUnlock()
-	if needStreamedAt {
-		if ts, err := s.FetchLastBroadcast(ctx, req, ch.Config.Username); err == nil && ts > 0 {
-			ch.stateMu.Lock()
-			ch.StreamedAt = ts
-			ch.Config.StreamedAt = ts
-			ch.stateMu.Unlock()
-			server.Manager.SaveConfigSoon()
-			ch.UpdateNow()
-		}
-	}
 
 	var err error
 	for {
@@ -73,7 +66,12 @@ func (ch *Channel) Monitor(runID uint64) {
 		}
 
 		pipeline := func() error {
-			return ch.RecordStream(ctx, runID, s, req)
+			err := ch.RecordStream(ctx, runID, s, req)
+			if needStreamedAt {
+				needStreamedAt = false
+				go ch.seedStreamedAt(ctx, s, req, justAdded)
+			}
+			return err
 		}
 		// isExpectedOffline returns true for errors where the full interval delay is appropriate.
 		// Transient errors (502, decode errors, network hiccups) should retry quickly.
@@ -378,6 +376,29 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 		return nil
 	}
 	return nil
+}
+
+// seedStreamedAt asks the site when the channel last broadcast, for the "last seen" of its card.
+// Unless the channel has just been added, it waits a minute or two so that, when hundreds of
+// channels start together, these requests do not take the place of the first checks.
+func (ch *Channel) seedStreamedAt(ctx context.Context, s site.Site, req *internal.Req, now bool) {
+	if !now {
+		select {
+		case <-time.After(time.Minute + time.Duration(rand.Int63n(int64(2*time.Minute)))):
+		case <-ctx.Done():
+			return
+		}
+	}
+	ts, err := s.FetchLastBroadcast(ctx, req, ch.Config.Username)
+	if err != nil || ts <= 0 {
+		return
+	}
+	ch.stateMu.Lock()
+	ch.StreamedAt = ts
+	ch.Config.StreamedAt = ts
+	ch.stateMu.Unlock()
+	server.Manager.SaveConfigSoon()
+	ch.UpdateNow()
 }
 
 // cfRetryDelay is how long a channel waits to ask again after its nth Cloudflare block in a
