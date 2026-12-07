@@ -284,3 +284,19 @@ func TestChannelInfoMarksTheStartOfEverySection(t *testing.T) {
 		t.Fatalf("section starts %v", starts)
 	}
 }
+
+func TestStartUpChecksTheMostRecentlyActiveChannelsFirst(t *testing.T) {
+	mk := func(user string, seen, streamed int64) *channel.Channel {
+		return channel.New(&entity.ChannelConfig{Username: user, LastSeen: seen, StreamedAt: streamed})
+	}
+	got := byRecentActivity([]*channel.Channel{
+		mk("never1", 0, 0), mk("old", 100, 0), mk("recent", 900, 0), mk("legacy", 0, 500), mk("never2", 0, 0),
+	})
+	var names []string
+	for _, c := range got {
+		names = append(names, c.Config.Username)
+	}
+	if want := "recent legacy old never1 never2"; strings.Join(names, " ") != want {
+		t.Fatalf("order %v, want %s", names, want)
+	}
+}

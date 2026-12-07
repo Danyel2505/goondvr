@@ -659,7 +659,8 @@ func (m *Manager) LoadConfig() error {
 		}
 	}
 
-	for i, conf := range config {
+	var running []*channel.Channel
+	for _, conf := range config {
 		ch := channel.New(conf)
 		m.Channels.Store(entity.ChannelID(conf.Site, conf.Username), ch)
 
@@ -667,10 +668,21 @@ func (m *Manager) LoadConfig() error {
 			ch.Info("channel was paused, waiting for resume")
 			continue
 		}
-		go ch.Resume(i)
+		running = append(running, ch)
+	}
+	for i, ch := range byRecentActivity(running) {
+		go ch.Resume(i) // the ones that went on air most recently are checked first
 	}
 	m.kickPresence() // find out right away which of them are on the air
 	return nil
+}
+
+// byRecentActivity orders the channels by when they were last seen on air (or streamed, for a
+// config from before LastSeen existed), newest first; the rest keep the order of the file.
+func byRecentActivity(chs []*channel.Channel) []*channel.Channel {
+	seen := func(c *entity.ChannelConfig) int64 { return max(c.LastSeen, c.StreamedAt) }
+	sort.SliceStable(chs, func(i, j int) bool { return seen(chs[i].Config) > seen(chs[j].Config) })
+	return chs
 }
 
 // CreateChannel starts monitoring an M3U8 stream
