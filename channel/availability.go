@@ -74,6 +74,11 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 	ch.stateMu.Lock()
 	changed := ch.Available != av.Live
 	ch.Available = av.Live
+	look := checkOffline
+	if av.Live {
+		look = checkLive
+	}
+	checkChanged := ch.setCheckLocked(look)
 	if changed {
 		ch.markSeenLocked()
 	}
@@ -92,6 +97,8 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 	if changed {
 		ch.UpdateThumb() // the card switches between the profile photo and the live preview
 		ch.UpdateNow()
+	} else if checkChanged {
+		ch.UpdateNow() // the LED
 	}
 	return nil
 }
@@ -115,6 +122,13 @@ func (ch *Channel) ApplyPresence(p *site.Presence) (airChanged, tagsChanged bool
 	}
 	airChanged = ch.Available != live
 	ch.Available = live
+	look := checkOffline // not on the list
+	if live {
+		look = checkLive
+	} else if p != nil {
+		look = checkPrivate // on the list, but not in public: private, group or hidden show, or away
+	}
+	checkChanged := ch.setCheckLocked(look)
 	if airChanged {
 		ch.markSeenLocked()
 	}
@@ -131,6 +145,8 @@ func (ch *Channel) ApplyPresence(p *site.Presence) (airChanged, tagsChanged bool
 	if airChanged {
 		ch.UpdateThumb() // the card switches between the profile photo and the live preview
 		ch.UpdateNow()
+	} else if checkChanged {
+		ch.UpdateNow() // the LED
 	} else if tagsChanged {
 		ch.Update()
 	}

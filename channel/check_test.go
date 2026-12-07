@@ -1,0 +1,71 @@
+package channel
+
+import (
+	"testing"
+	"time"
+
+	"github.com/HeapOfChaos/goondvr/internal"
+	"github.com/HeapOfChaos/goondvr/site"
+)
+
+func TestCheckFromErrorSaysWhatTheSiteAnswered(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want checkState
+		ok   bool
+	}{
+		{internal.ErrChannelOffline, checkOffline, true},
+		{internal.ErrPrivateStream, checkPrivate, true},
+		{internal.ErrHiddenStream, checkPrivate, true},
+		{internal.ErrAgeVerification, checkPrivate, true},
+		{internal.ErrRoomPasswordRequired, checkPrivate, true},
+		{internal.ErrCloudflareBlocked, checkBlocked, true},
+		{internal.ErrNotFound, 0, false}, // says nothing about being on the air
+		{ioTimeout{}, 0, false},   // a network hiccup keeps what was known
+	} {
+		if got, ok := checkFromError(c.err); ok != c.ok || (ok && got != c.want) {
+			t.Errorf("%v: %v %v, want %v %v", c.err, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+type ioTimeout struct{}
+
+func (ioTimeout) Error() string { return "i/o timeout" }
+
+// The LED starts blinking, follows what the lists say, and a channel that is being recorded is
+// live whatever was seen last.
+func TestTheLEDFollowsWhatTheListsSay(t *testing.T) {
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Second)
+	led := func() string { return ch.ExportInfo().Check }
+	if got := led(); got != "checking" {
+		t.Fatalf("a channel not looked at yet: %q", got)
+	}
+	steps := []struct {
+		p    *site.Presence
+		want string
+	}{
+		{nil, "offline"}, // not on the list
+		{&site.Presence{Live: true}, "live"},
+		{&site.Presence{Live: false}, "private"}, // on the list, but not in public
+		{nil, "offline"},
+	}
+	for _, s := range steps {
+		ch.ApplyPresence(s.p)
+		if got := led(); got != s.want {
+			t.Fatalf("after %+v: %q, want %q", s.p, got, s.want)
+		}
+	}
+	ch.ApplyPresence(&site.Presence{Live: false})
+	ch.UpdateOnlineStatus(true)
+	if got := led(); got != "live" {
+		t.Fatalf("recording: %q", got)
+	}
+	ch.UpdateOnlineStatus(false)
+	if got := led(); got != "private" {
+		t.Fatalf("back to what was seen: %q", got)
+	}
+	if ch.setCheck(checkPending) != true || led() != "checking" {
+		t.Fatal("resuming a channel makes it blink again")
+	}
+}

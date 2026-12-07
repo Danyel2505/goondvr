@@ -57,6 +57,7 @@ type Channel struct {
 	// Available is true while the channel is broadcasting in public, recorded
 	// or not (see availability.go). Guarded by stateMu like IsOnline.
 	Available bool
+	check     checkState // what the last look at the channel found (stateMu)
 	// lastProbe is when the availability of a paused channel was last asked
 	// for (unix nanoseconds, 0 = never).
 	lastProbe atomic.Int64
@@ -318,6 +319,7 @@ func (ch *Channel) ExportInfo() *entity.ChannelInfo {
 	ch.stateMu.RLock()
 	isOnline, roomTitle, gender, numViewers := ch.IsOnline, ch.RoomTitle, ch.Gender, ch.NumViewers
 	available := ch.Available || ch.IsOnline
+	check := ch.checkNameLocked()
 	edgeRegion, summaryCard, liveThumb := ch.EdgeRegion, ch.SummaryCardImage, ch.LiveThumbURL
 	tags := ch.Config.Tags // replaced as a whole under stateMu, never edited in place
 	set := ch.settingsLocked()
@@ -356,6 +358,7 @@ func (ch *Channel) ExportInfo() *entity.ChannelInfo {
 		ChannelID:        entity.ChannelID(ch.Config.Site, ch.Config.Username),
 		IsOnline:         isOnline,
 		IsAvailable:      available,
+		Check:            check,
 		Rank:             rank,
 		SortKey:          strings.ToLower(ch.Config.Username) + " " + strings.ToLower(site),
 		IsPaused:         paused,

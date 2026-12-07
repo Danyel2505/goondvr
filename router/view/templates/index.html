@@ -48,6 +48,13 @@
 
             /* Two-layer thumbnail: divs avoid broken-image icons; both start hidden */
             .channel-thumb-img { position: relative; width: 100%; height: 100%; display: block; background-color: #111; overflow: hidden; }
+            .led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; background: #9aa0a6; }
+            .led-live { background: #21ba45; }
+            .led-private { background: #a259ff; }
+            .led-blocked { background: #db2828; }
+            .led-checking { background: #f2b01e; animation: led-blink 1s ease-in-out infinite; }
+            @keyframes led-blink { 50% { opacity: .25; } }
+            @media (prefers-reduced-motion: reduce) { .led-checking { animation: none; } }
             .thumb-layer { position: absolute; inset: 0; background-size: contain; background-position: center; background-repeat: no-repeat; opacity: 0; }
 
             /* Toggle overlay buttons */

@@ -41,6 +41,9 @@ func (ch *Channel) Monitor(runID uint64) {
 	s := resolveSite(ch.Config.Site)
 	req := internal.NewReq()
 	ch.Info("starting to record `%s`", ch.Config.Username)
+	if ch.setCheck(checkPending) { // resumed: it is looked at again
+		ch.UpdateNow()
+	}
 
 	// Seed total disk usage in the background so the UI shows it immediately.
 	ch.scanAsync()
@@ -87,6 +90,9 @@ func (ch *Channel) Monitor(runID uint64) {
 				errors.Is(err, internal.ErrPrivateStream) ||
 				errors.Is(err, internal.ErrHiddenStream) {
 				ch.setAvailable(false)
+			}
+			if c, ok := checkFromError(err); ok {
+				ch.setCheck(c) // published by the update below
 			}
 			ch.UpdateOnlineStatus(false)
 			if errors.Is(err, internal.ErrNotFound) {

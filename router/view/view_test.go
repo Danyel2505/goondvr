@@ -40,3 +40,22 @@ func TestEveryViewShowsTheLastConnection(t *testing.T) {
 		t.Error("grid view: wrong text for a channel that is on air / never seen")
 	}
 }
+
+func TestEveryViewShowsTheLEDOfTheLastLook(t *testing.T) {
+	for _, c := range []struct{ check, class, es string }{
+		{"", "led-checking", "Revisando el canal"},
+		{"checking", "led-checking", "Revisando el canal"},
+		{"live", "led-live", "transmitiendo ahora"},
+		{"offline", "led-offline", "sin conexión"},
+		{"private", "led-private", "privado u oculto"},
+		{"blocked", "led-blocked", "Cloudflare"},
+	} {
+		for _, mode := range []string{"expanded", "grid", "collapsed"} {
+			info := entity.ChannelInfo{Username: "ana", Site: "chaturbate", ChannelID: "chaturbate__ana", Check: c.check, Lang: "es"}
+			out := render(t, info, mode)
+			if !strings.Contains(out, `class="led `+c.class+`"`) || !strings.Contains(out, c.es) {
+				t.Errorf("%s / %q: the LED %s with its Spanish title %q is missing", mode, c.check, c.class, c.es)
+			}
+		}
+	}
+}
