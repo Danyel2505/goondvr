@@ -1213,9 +1213,9 @@
             // nobody can see), each at its own moment so they do not all load at
             // once, a few at a time, and a failed or hung image is retried later
             // while the previous picture stays on screen.
-            const LIVE_FOCUS_MS = 10 * 1000;            // online channel whose card is really on screen: what you are looking at
-            const LIVE_REFRESH_MS = 30 * 1000;          // online channel whose card is only near the screen
-            const THUMB_MAX_RATE = 2;                   // images per second for all the cards together: with many cards on
+            const LIVE_FOCUS_MS = 8 * 1000;             // online channel whose card is really on screen: about as often as the site renews the picture
+            const LIVE_REFRESH_MS = 20 * 1000;          // online channel whose card is only near the screen
+            const THUMB_MAX_RATE = 3;                   // images per second for all the cards together: with many cards on
                                                         // screen each one is renewed less often, so the load stays bounded
             const OFFLINE_REFRESH_MS = 5 * 60 * 1000;   // channel that is not: its picture hardly changes
             const LIVE_RETRY_MS = [5000, 10000, 20000, 40000]; // after a failed load
