@@ -11,17 +11,22 @@ import (
 
 // Page requests to one site are spaced out: with hundreds of channels, asking in the same
 // second (at start, and again every interval, as the channels stay in step) is what gets a
-// site to answer with a Cloudflare block. The gap starts small, doubles when a block comes
-// back (at most once per paceStep, so a burst of blocks counts once) and shrinks again by
-// halves while no block is seen. A request that is urgent (a channel that has just been
-// added, the lists of the presence engine) does not wait in the line, but it still takes a slot.
+// site to answer with a Cloudflare block. The gap starts small and doubles when a block comes
+// back (at most once per paceStep, so a burst of blocks counts once). It then shrinks again,
+// but never below a floor a little above the gap that was blocked, so it settles at the pace
+// the site puts up with instead of trying the blocked one again every few seconds; the floor
+// is forgotten after paceForget without a block, to find out whether the site has relaxed.
+// A request that is urgent (a channel that has just been added, the lists of the presence
+// engine) does not wait in the line, but it still takes a slot.
 //
 // (Variables only so that tests can shorten them.)
 var (
-	paceBase = 100 * time.Millisecond // normal gap between two page requests to the same host
-	paceMax  = 4 * time.Second
-	paceStep = 5 * time.Second  // the gap doubles at most this often
-	paceEase = 20 * time.Second // and halves after this long without a block
+	paceBase   = 100 * time.Millisecond // normal gap between two page requests to the same host
+	paceMax    = 4 * time.Second
+	paceStep   = 5 * time.Second  // the gap doubles at most this often
+	paceEase   = 30 * time.Second // and shrinks by a fifth after this long without a block
+	paceForget = 10 * time.Minute // a block this long ago no longer sets the floor
+	paceLog    = time.Minute      // the log tells about blocks at most this often
 )
 
 type urgentKey struct{}
@@ -52,8 +57,10 @@ type pacer struct {
 	mu        sync.Mutex
 	next      time.Time // when the next request in line may start
 	gap       time.Duration
-	lastBlock time.Time // last time a block came back
-	lastStep  time.Time // last time the gap changed
+	floor     time.Duration // the gap does not shrink below this while the last block is recent
+	lastBlock time.Time     // last time a block came back
+	lastStep  time.Time     // last time the gap changed
+	lastLog   time.Time
 }
 
 var pacers sync.Map // host -> *pacer
@@ -76,14 +83,15 @@ func pacerFor(host string) *pacer {
 	return p.(*pacer)
 }
 
-// easeLocked halves the gap for every paceEase that has gone by without a block.
-func (p *pacer) easeLocked(host string, now time.Time) {
-	for p.gap > paceBase && now.Sub(p.lastBlock) >= paceEase && now.Sub(p.lastStep) >= paceEase {
-		p.gap = max(p.gap/2, paceBase)
+// easeLocked shrinks the gap by a fifth for every paceEase that has gone by without a block,
+// down to the floor, and forgets the floor after paceForget.
+func (p *pacer) easeLocked(now time.Time) {
+	if p.floor > paceBase && now.Sub(p.lastBlock) >= paceForget {
+		p.floor = paceBase
+	}
+	for p.gap > max(p.floor, paceBase) && now.Sub(p.lastBlock) >= paceEase && now.Sub(p.lastStep) >= paceEase {
+		p.gap = max(p.gap*4/5, p.floor, paceBase)
 		p.lastStep = p.lastStep.Add(paceEase)
-		if p.gap == paceBase {
-			log.Printf("INFO  %s: requests back to normal pace", host)
-		}
 	}
 }
 
@@ -91,7 +99,7 @@ func (p *pacer) easeLocked(host string, now time.Time) {
 func (p *pacer) wait(ctx context.Context, host string) error {
 	p.mu.Lock()
 	now := time.Now()
-	p.easeLocked(host, now)
+	p.easeLocked(now)
 	slot := p.next
 	if slot.Before(now) || isUrgent(ctx) {
 		slot = now
@@ -121,13 +129,23 @@ func (p *pacer) blocked(host string) {
 	defer p.mu.Unlock()
 	now := time.Now()
 	p.lastBlock = now
-	if p.gap < paceMax && now.Sub(p.lastStep) >= paceStep {
-		p.gap *= 2
-		if p.gap > paceMax {
-			p.gap = paceMax
-		}
-		p.lastStep = now
-		log.Printf("WARN  %s: Cloudflare blocked a request, page requests now %s apart", host, p.gap)
+	if p.gap >= paceMax || now.Sub(p.lastStep) < paceStep {
+		return
+	}
+	// (not the builtin min: this package has its own, for ints)
+	above := p.gap + p.gap/4 // a little above the gap that was blocked
+	if above > paceMax {
+		above = paceMax
+	}
+	p.floor = max(p.floor, above)
+	p.gap *= 2
+	if p.gap > paceMax {
+		p.gap = paceMax
+	}
+	p.lastStep = now
+	if now.Sub(p.lastLog) >= paceLog {
+		p.lastLog = now
+		log.Printf("WARN  %s: Cloudflare blocked a request; page requests slowed to one every %s and will not go faster than one every %s for a while", host, p.gap, p.floor)
 	}
 }
 

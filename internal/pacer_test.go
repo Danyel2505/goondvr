@@ -11,9 +11,9 @@ import (
 
 func shortPace(t *testing.T, base time.Duration) {
 	t.Helper()
-	ob, om, os_, oe := paceBase, paceMax, paceStep, paceEase
-	paceBase, paceMax, paceStep, paceEase = base, 8*base, 4*base, 6*base
-	t.Cleanup(func() { paceBase, paceMax, paceStep, paceEase = ob, om, os_, oe })
+	ob, om, os_, oe, of, ol := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog
+	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog = base, 8*base, 4*base, 6*base, 40*base, 100*base
+	t.Cleanup(func() { paceBase, paceMax, paceStep, paceEase, paceForget, paceLog = ob, om, os_, oe, of, ol })
 }
 
 func newTestPacer() *pacer { return &pacer{gap: paceBase} }
@@ -98,6 +98,7 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 	for i := 0; i < 50; i++ { // a burst of blocks counts once
 		p.blocked("h")
 	}
+	firstLog := p.lastLog
 	if p.gap != 40*time.Millisecond {
 		t.Fatalf("a burst of blocks must double the gap once: %v", p.gap)
 	}
@@ -110,10 +111,46 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 	if p.gap > paceMax || p.gap < 4*paceBase {
 		t.Fatalf("the gap keeps doubling up to the limit: %v", p.gap)
 	}
-	time.Sleep(6 * paceEase) // quiet: back to normal
-	_ = p.wait(context.Background(), "h")
-	if p.gap != paceBase {
-		t.Fatalf("the gap must shrink back: %v", p.gap)
+	if p.lastLog != firstLog {
+		t.Fatal("the log must tell about blocks only once in a while")
+	}
+	// a long quiet (the clock is given, so the test does not sleep): back to the base gap
+	p.mu.Lock()
+	p.easeLocked(p.lastBlock.Add(paceForget + 30*paceEase))
+	gap := p.gap
+	p.mu.Unlock()
+	if gap != paceBase {
+		t.Fatalf("the gap must shrink back after a long quiet: %v", gap)
+	}
+}
+
+func TestPacerKeepsAFloorAfterABlockAndForgetsItLater(t *testing.T) {
+	shortPace(t, 20*time.Millisecond) // step 80 ms, ease 120 ms, forget 800 ms
+	p := newTestPacer()
+	p.blocked("h") // blocked at 20 ms: the gap doubles, the floor is a quarter above 20 ms
+	if p.gap != 40*time.Millisecond || p.floor != 25*time.Millisecond {
+		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
+	}
+	t0 := p.lastBlock
+	p.easeLocked(t0.Add(5 * paceEase))
+	if p.gap != p.floor {
+		t.Fatalf("the gap eases only down to the floor: gap %v, floor %v", p.gap, p.floor)
+	}
+
+	p.lastStep = time.Time{} // a block at the floor pace: the floor goes up, not down
+	p.blocked("h")
+	if p.floor <= 25*time.Millisecond || p.gap != 50*time.Millisecond {
+		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
+	}
+	floor := p.floor
+	p.easeLocked(p.lastBlock.Add(5 * paceEase))
+	if p.gap != floor {
+		t.Fatalf("the gap eases down to the new floor %v, not %v", floor, p.gap)
+	}
+
+	p.easeLocked(p.lastBlock.Add(paceForget)) // nothing for a long time: the site may have relaxed
+	if p.floor != paceBase || p.gap != paceBase {
+		t.Fatalf("the floor must be forgotten: gap %v, floor %v", p.gap, p.floor)
 	}
 }
 
