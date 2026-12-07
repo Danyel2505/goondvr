@@ -433,8 +433,8 @@ func (ch *Channel) WaitPublisherExit() { <-ch.publisherExited }
 
 // startStagger is the time between the starts of two channels when the program starts: the
 // page requests of 300 channels do not arrive in the same second, and the last one is looked at
-// after a minute, not after five.
-const startStagger = 250 * time.Millisecond
+// after about thirty seconds, not after five minutes (the page requests are spaced 100 ms apart anyway).
+const startStagger = 100 * time.Millisecond
 
 // Resume resumes the channel monitoring.
 //
