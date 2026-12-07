@@ -296,7 +296,7 @@ type Config struct {
 	// Detection of the channels on the air (see manager/presence.go).
 	PresenceCampaign string // Chaturbate affiliate (campaign) id for the list of rooms on the air; empty = list not used
 	PresenceListURL  string // advanced: full address of a list of rooms on the air (siren "users_online_endpoint")
-	PresenceInterval int    // seconds between two sweeps of the list; default 60
+	PresenceInterval int    // seconds between two sweeps of the list; default 30
 
 	// AutoMinFreeGB is the global estimate used by the "record automatically" option of a
 	// channel: it is not started while the recording disk has less than this much free space.

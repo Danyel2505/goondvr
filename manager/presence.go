@@ -40,7 +40,7 @@ import (
 //
 // (Variables only so that tests can shorten them.)
 var (
-	presenceDefaultInterval = 60 * time.Second
+	presenceDefaultInterval = 30 * time.Second
 	presenceMinInterval     = 20 * time.Second
 	listTimeout             = 90 * time.Second
 	listFirstBackoff        = time.Minute
@@ -48,9 +48,9 @@ var (
 	listUnconfiguredRecheck = 30 * time.Second
 
 	probeCycle        = 60 * time.Second
-	probeMinSpacing   = 1200 * time.Millisecond
+	probeMinSpacing   = 400 * time.Millisecond
 	probeMaxSpacing   = 6 * time.Second
-	probeFirstSpacing = 600 * time.Millisecond // between channels never probed yet
+	probeFirstSpacing = 150 * time.Millisecond // between channels never probed yet
 	probeWorkers      = 3
 	probeMaxBlock     = 10 * time.Minute
 
@@ -225,7 +225,7 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 		byName[n] = ch
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	ctx, cancel := context.WithTimeout(internal.Urgent(context.Background()), listTimeout) // a few requests that tell the state of every channel: not worth waiting in line
 	found, err := src.ListOnline(ctx, req, want)
 	cancel()
 

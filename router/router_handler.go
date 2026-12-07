@@ -461,7 +461,7 @@ func UpdateConfig(c *gin.Context) {
 	server.Config.PresenceCampaign = strings.TrimSpace(req.PresenceCampaign)
 	server.Config.PresenceListURL = strings.TrimSpace(req.PresenceListURL)
 	if v := req.PresenceInterval; v != nil {
-		server.Config.PresenceInterval = 0 // 0 = the default (60 s)
+		server.Config.PresenceInterval = 0 // 0 = the default (30 s)
 		if *v >= 20 && *v <= 3600 {
 			server.Config.PresenceInterval = *v
 		}

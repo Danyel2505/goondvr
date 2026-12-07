@@ -699,6 +699,9 @@ func (m *Manager) CreateChannel(conf *entity.ChannelConfig, shouldSave bool) err
 	}
 
 	ch := channel.New(conf)
+	if shouldSave { // added by somebody who is waiting to see it work, not read from the saved list
+		ch.CheckFirst()
+	}
 	m.Channels.Store(channelID, ch)
 	m.cfgMu.Unlock()
 

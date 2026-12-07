@@ -72,6 +72,9 @@ func (ch *Channel) rotateLocked() (string, error) {
 	return ch.File.Name(), nil
 }
 
+// CheckFirst makes the first look at the channel skip the line of page requests.
+func (ch *Channel) CheckFirst() { ch.urgentFirst.Store(true) }
+
 // RequestCut asks the recording to continue in a new file, started at the next segment.
 func (ch *Channel) RequestCut() { ch.cutNow.Store(true) }
 

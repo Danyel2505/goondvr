@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,6 +29,24 @@ type pacedKey struct{}
 
 // Urgent marks the requests made with ctx as not worth waiting in line for.
 func Urgent(ctx context.Context) context.Context { return context.WithValue(ctx, urgentKey{}, true) }
+
+// UrgentFor is Urgent for the first n page requests made with ctx (the first look at a channel
+// that has just been added), after which they wait in line like the others.
+func UrgentFor(ctx context.Context, n int32) context.Context {
+	left := new(atomic.Int32)
+	left.Store(n)
+	return context.WithValue(ctx, urgentKey{}, left)
+}
+
+func isUrgent(ctx context.Context) bool {
+	switch v := ctx.Value(urgentKey{}).(type) {
+	case bool:
+		return v
+	case *atomic.Int32:
+		return v.Add(-1) >= 0
+	}
+	return false
+}
 
 type pacer struct {
 	mu        sync.Mutex
@@ -74,7 +93,7 @@ func (p *pacer) wait(ctx context.Context, host string) error {
 	now := time.Now()
 	p.easeLocked(host, now)
 	slot := p.next
-	if slot.Before(now) || ctx.Value(urgentKey{}) != nil {
+	if slot.Before(now) || isUrgent(ctx) {
 		slot = now
 	}
 	if after := slot.Add(p.gap); after.After(p.next) {

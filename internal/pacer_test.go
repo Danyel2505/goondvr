@@ -165,3 +165,25 @@ func TestACloudflareBlockSlowsTheHost(t *testing.T) {
 		t.Fatalf("gap after a block: %v", g)
 	}
 }
+
+// The first look at a channel that was just added skips the line, but only for its first
+// requests: a run that goes on for hours does not keep a place at the front.
+func TestUrgentForSkipsTheLineOnlyForTheFirstRequests(t *testing.T) {
+	shortPace(t, 100*time.Millisecond)
+	p := newTestPacer()
+	queue(t, p, "h", 5) // a line of 500 ms
+	time.Sleep(20 * time.Millisecond)
+	ctx := UrgentFor(context.Background(), 2)
+	for i := 0; i < 2; i++ {
+		start := time.Now()
+		if err := p.wait(ctx, "h"); err != nil || time.Since(start) > 50*time.Millisecond {
+			t.Fatalf("request %d of the urgent look waited %v: %v", i+1, time.Since(start), err)
+		}
+	}
+	start := time.Now()
+	c, cancel := context.WithTimeout(ctx, 60*time.Millisecond)
+	defer cancel()
+	if err := p.wait(c, "h"); err == nil {
+		t.Fatalf("the third request must wait in line (waited %v)", time.Since(start))
+	}
+}

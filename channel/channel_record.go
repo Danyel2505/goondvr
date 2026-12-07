@@ -37,6 +37,9 @@ func (ch *Channel) Monitor(runID uint64) {
 	// Context of this run, created when the run was started: Pause/Stop cancel
 	// it, and every network call below honours it.
 	ctx := ch.runContext()
+	if ch.urgentFirst.Swap(false) {
+		ctx = internal.UrgentFor(ctx, 3) // last broadcast, stream, and one more if the site asks twice
+	}
 
 	s := resolveSite(ch.Config.Site)
 	req := internal.NewReq()

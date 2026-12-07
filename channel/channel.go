@@ -53,6 +53,10 @@ type Channel struct {
 	// media segment, so a changed recording method starts in a file of its own.
 	cutNow atomic.Bool
 
+	// urgentFirst makes the first look at the channel skip the line of page requests: the
+	// channel was just added by the user, who is waiting to see whether it works.
+	urgentFirst atomic.Bool
+
 	IsOnline bool
 	// Available is true while the channel is broadcasting in public, recorded
 	// or not (see availability.go). Guarded by stateMu like IsOnline.
@@ -427,6 +431,11 @@ func (ch *Channel) Stop() {
 // that goroutine reads.
 func (ch *Channel) WaitPublisherExit() { <-ch.publisherExited }
 
+// startStagger is the time between the starts of two channels when the program starts: the
+// page requests of 300 channels do not arrive in the same second, and the last one is looked at
+// after a minute, not after five.
+const startStagger = 250 * time.Millisecond
+
 // Resume resumes the channel monitoring.
 //
 // `startSeq` is used to prevent all channels from starting at the same time, preventing TooManyRequests errors.
@@ -438,7 +447,7 @@ func (ch *Channel) Resume(startSeq int) {
 		}
 		if startSeq > 0 {
 			select {
-			case <-time.After(time.Duration(startSeq) * time.Second):
+			case <-time.After(time.Duration(startSeq) * startStagger):
 			case <-ch.done: // channel was removed while waiting for its turn
 				return
 			}

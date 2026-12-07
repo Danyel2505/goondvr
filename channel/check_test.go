@@ -21,7 +21,7 @@ func TestCheckFromErrorSaysWhatTheSiteAnswered(t *testing.T) {
 		{internal.ErrRoomPasswordRequired, checkPrivate, true},
 		{internal.ErrCloudflareBlocked, checkBlocked, true},
 		{internal.ErrNotFound, 0, false}, // says nothing about being on the air
-		{ioTimeout{}, 0, false},   // a network hiccup keeps what was known
+		{ioTimeout{}, 0, false},          // a network hiccup keeps what was known
 	} {
 		if got, ok := checkFromError(c.err); ok != c.ok || (ok && got != c.want) {
 			t.Errorf("%v: %v %v, want %v %v", c.err, got, ok, c.want, c.ok)
