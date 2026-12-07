@@ -71,6 +71,10 @@ type StatsResponse struct {
 	DiskPercent    float64 `json:"disk_percent"`
 	UptimeSeconds  int64   `json:"uptime_seconds"`
 	RecordingCount int     `json:"recording_count"`
+	// Channels is how many channels there are; Checked, how many of them the site has
+	// already answered about (the LED of the card is not blinking or blocked).
+	Channels int `json:"channels"`
+	Checked  int `json:"checked"`
 	// Presence says how the "on air" marks of the channels are being kept up to date.
 	Presence PresenceStatus `json:"presence"`
 }

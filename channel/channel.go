@@ -326,6 +326,7 @@ func (ch *Channel) ExportInfo() *entity.ChannelInfo {
 	check := ch.checkNameLocked()
 	edgeRegion, summaryCard, liveThumb := ch.EdgeRegion, ch.SummaryCardImage, ch.LiveThumbURL
 	tags := ch.Config.Tags // replaced as a whole under stateMu, never edited in place
+	tags = withTitleTags(tags, roomTitle)
 	set := ch.settingsLocked()
 	autoWaiting := ch.autoWaiting && set.AutoRecord
 	streamedAtUnix, lastSeenUnix := ch.StreamedAt, ch.LastSeen

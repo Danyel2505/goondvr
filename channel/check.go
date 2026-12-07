@@ -72,3 +72,11 @@ func checkFromError(err error) (c checkState, ok bool) {
 	}
 	return 0, false
 }
+
+// Checked reports whether the site has answered about the channel since it started or
+// resumed: the LED is on a final colour (live, offline or private), not blinking or blocked.
+func (ch *Channel) Checked() bool {
+	ch.stateMu.RLock()
+	defer ch.stateMu.RUnlock()
+	return ch.IsOnline || (ch.check != checkPending && ch.check != checkBlocked)
+}

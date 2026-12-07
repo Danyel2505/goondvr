@@ -994,10 +994,15 @@ func (m *Manager) GetStats() server.StatsResponse {
 	recPath := recordingDir(server.Config.Pattern)
 	disk, _ := getDiskStats(recPath)
 
-	count := 0
+	count, total, checked := 0, 0, 0
 	m.Channels.Range(func(_, v any) bool {
-		if v.(*channel.Channel).Online() {
+		ch := v.(*channel.Channel)
+		total++
+		if ch.Online() {
 			count++
+		}
+		if ch.Checked() {
+			checked++
 		}
 		return true
 	})
@@ -1009,6 +1014,8 @@ func (m *Manager) GetStats() server.StatsResponse {
 		DiskPercent:    disk.Percent,
 		UptimeSeconds:  int64(time.Since(m.startTime).Seconds()),
 		RecordingCount: count,
+		Channels:       total,
+		Checked:        checked,
 		Presence:       m.PresenceStatus(),
 	}
 }

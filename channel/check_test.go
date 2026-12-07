@@ -69,3 +69,23 @@ func TestTheLEDFollowsWhatTheListsSay(t *testing.T) {
 		t.Fatal("resuming a channel makes it blink again")
 	}
 }
+
+func TestCheckedCountsOnlyTheChannelsTheSiteAnsweredAbout(t *testing.T) {
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Second)
+	for _, c := range []struct {
+		state checkState
+		rec   bool
+		want  bool
+	}{
+		{checkPending, false, false}, {checkBlocked, false, false},
+		{checkLive, false, true}, {checkOffline, false, true}, {checkPrivate, false, true},
+		{checkPending, true, true}, // being recorded: it is live
+	} {
+		ch.stateMu.Lock()
+		ch.check, ch.IsOnline = c.state, c.rec
+		ch.stateMu.Unlock()
+		if got := ch.Checked(); got != c.want {
+			t.Errorf("%v recording=%v: %v, want %v", c.state, c.rec, got, c.want)
+		}
+	}
+}

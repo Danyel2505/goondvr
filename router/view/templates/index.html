@@ -226,6 +226,10 @@
                     <span id="stat-rec-dot" style="display:inline-block; width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,0.35); margin-right:0.35rem; vertical-align:middle;"></span>
                     <span id="stat-recording" class="ts-text is-description is-bold"></span>
                 </div>
+                <div class="item" id="stat-checked-item" style="display:none; align-items: center; gap: 0.3rem;" title="{{ t $.Lang "Channels the site has already answered about (the LED of each card), and how many are still to be looked at" }}">
+                    <span id="stat-checked-led" class="led led-checking"></span>
+                    <span id="stat-checked" class="ts-text is-description is-bold"></span>
+                </div>
                 <div class="item" id="stat-presence-item" style="display:none; align-items: center; gap: 0.3rem;" title="{{ t $.Lang "How the app knows which channels are on the air (works with this page closed)" }}">
                     <span class="ts-icon is-tower-broadcast-icon"></span>
                     <span id="stat-presence" class="ts-text is-description is-bold"></span>
@@ -2659,6 +2663,21 @@
                         ? T('{0} RECORDING', count)
                         : T('NO RECORDING');
                     dot.style.background = count > 0 ? '#4caf50' : 'rgba(255,255,255,0.35)';
+
+                    // How many channels have been looked at; while some are left the count is
+                    // asked again every few seconds (and stops with the tab hidden).
+                    const total = data.channels || 0, done = data.checked || 0, left = total - done;
+                    const chkItem = document.getElementById('stat-checked-item');
+                    if (chkItem) {
+                        chkItem.style.display = total > 0 ? 'flex' : 'none';
+                        document.getElementById('stat-checked').textContent = left > 0
+                            ? T('{0} of {1} checked · {2} left', done, total, left)
+                            : T('All {0} channels checked', total);
+                        document.getElementById('stat-checked-led').className = left > 0 ? 'led led-checking' : 'led led-live';
+                    }
+                    if (left > 0 && !statsTimer) {
+                        statsTimer = setTimeout(function() { statsTimer = null; fetchStats(); }, 5000);
+                    }
 
                     // How the channels on the air are detected (works with this page closed)
                     const pr = data.presence || {};
