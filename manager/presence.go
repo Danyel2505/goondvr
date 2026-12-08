@@ -48,7 +48,7 @@ var (
 	listUnconfiguredRecheck = 30 * time.Second
 
 	probeCycle        = 60 * time.Second
-	probeMinSpacing   = 400 * time.Millisecond
+	probeMinSpacing   = 1500 * time.Millisecond // between two batches of probeWorkers: 2 requests a second at most, half of what the pacer lets through
 	probeMaxSpacing   = 6 * time.Second
 	probeFirstSpacing = 150 * time.Millisecond // between channels never probed yet
 	probeWorkers      = 3

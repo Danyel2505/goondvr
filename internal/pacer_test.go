@@ -116,7 +116,7 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 	}
 	// a long quiet (the clock is given, so the test does not sleep): back to the base gap
 	p.mu.Lock()
-	p.easeLocked(p.lastBlock.Add(paceForget + 30*paceEase))
+	p.easeLocked(p.lastBlock.Add(60 * paceForget))
 	gap := p.gap
 	p.mu.Unlock()
 	if gap != paceBase {
@@ -124,11 +124,11 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 	}
 }
 
-func TestPacerKeepsAFloorAfterABlockAndForgetsItLater(t *testing.T) {
+func TestPacerKeepsAFloorAfterABlockAndLowersItSlowly(t *testing.T) {
 	shortPace(t, 20*time.Millisecond) // step 80 ms, ease 120 ms, forget 800 ms
 	p := newTestPacer()
-	p.blocked("h") // blocked at 20 ms: the gap doubles, the floor is a quarter above 20 ms
-	if p.gap != 40*time.Millisecond || p.floor != 25*time.Millisecond {
+	p.blocked("h") // blocked at 20 ms: the gap doubles, the floor is half as much again
+	if p.gap != 40*time.Millisecond || p.floor != 30*time.Millisecond {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
 	}
 	t0 := p.lastBlock
@@ -139,7 +139,7 @@ func TestPacerKeepsAFloorAfterABlockAndForgetsItLater(t *testing.T) {
 
 	p.lastStep = time.Time{} // a block at the floor pace: the floor goes up, not down
 	p.blocked("h")
-	if p.floor <= 25*time.Millisecond || p.gap != 50*time.Millisecond {
+	if p.floor != 45*time.Millisecond || p.gap != 60*time.Millisecond {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
 	}
 	floor := p.floor
@@ -148,9 +148,13 @@ func TestPacerKeepsAFloorAfterABlockAndForgetsItLater(t *testing.T) {
 		t.Fatalf("the gap eases down to the new floor %v, not %v", floor, p.gap)
 	}
 
-	p.easeLocked(p.lastBlock.Add(paceForget)) // nothing for a long time: the site may have relaxed
+	p.easeLocked(p.lastBlock.Add(paceForget)) // a quiet spell: the floor falls by a tenth, slowly
+	if p.floor != 45*time.Millisecond*9/10 || p.gap != p.floor {
+		t.Fatalf("the floor must fall by a tenth: gap %v, floor %v", p.gap, p.floor)
+	}
+	p.easeLocked(p.lastBlock.Add(60 * paceForget)) // and in the end the site is trusted again
 	if p.floor != paceBase || p.gap != paceBase {
-		t.Fatalf("the floor must be forgotten: gap %v, floor %v", p.gap, p.floor)
+		t.Fatalf("the floor must be forgotten in the end: gap %v, floor %v", p.gap, p.floor)
 	}
 }
 
