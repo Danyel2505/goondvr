@@ -2,11 +2,16 @@ package internal
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/HeapOfChaos/goondvr/persist"
 )
 
 // Page requests to one site are spaced out: with hundreds of channels, asking in the same
@@ -55,6 +60,49 @@ func isUrgent(ctx context.Context) bool {
 	return false
 }
 
+// PaceFile is where the pace learned from the blocks is kept between runs, so that a restart
+// does not have to be blocked again to find it out ("" = nowhere).
+var PaceFile string
+
+type savedPace struct {
+	FloorMs int64 `json:"floor_ms"`
+	At      int64 `json:"at"` // unix seconds of the block that set it
+}
+
+var (
+	savedMu sync.Mutex
+	saved   map[string]savedPace // host -> pace; read from PaceFile the first time it is needed
+)
+
+func loadSavedLocked() {
+	if saved != nil {
+		return
+	}
+	if b, err := os.ReadFile(PaceFile); err == nil && PaceFile != "" {
+		_ = json.Unmarshal(b, &saved)
+	}
+	if saved == nil {
+		saved = map[string]savedPace{}
+	}
+}
+
+func remember(host string, floor time.Duration, at time.Time) {
+	if PaceFile == "" {
+		return
+	}
+	savedMu.Lock()
+	defer savedMu.Unlock()
+	loadSavedLocked()
+	saved[host] = savedPace{FloorMs: floor.Milliseconds(), At: at.Unix()}
+	b, err := json.Marshal(saved)
+	if err != nil {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(PaceFile), 0o755) == nil {
+		_ = persist.WriteFile(PaceFile, b, 0o644)
+	}
+}
+
 type pacer struct {
 	mu        sync.Mutex
 	next      time.Time // when the next request in line may start
@@ -82,7 +130,20 @@ func pacerFor(host string) *pacer {
 	if p, ok := pacers.Load(host); ok {
 		return p.(*pacer)
 	}
-	p, _ := pacers.LoadOrStore(host, &pacer{gap: paceBase})
+	n := &pacer{gap: paceBase}
+	savedMu.Lock()
+	loadSavedLocked()
+	sp, ok := saved[host]
+	savedMu.Unlock()
+	if ok && sp.FloorMs > 0 { // blocked in an earlier run: start from there (easeLocked lowers it with the time gone by)
+		at := time.Unix(sp.At, 0)
+		n.floor = time.Duration(sp.FloorMs) * time.Millisecond
+		if n.floor > paceMax {
+			n.floor = paceMax
+		}
+		n.gap, n.floorAt, n.lastBlock, n.lastStep = n.floor, at, at, at
+	}
+	p, _ := pacers.LoadOrStore(host, n)
 	return p.(*pacer)
 }
 
@@ -142,7 +203,10 @@ func (p *pacer) blocked(host string) {
 	if above > paceMax {
 		above = paceMax
 	}
-	p.floor = max(p.floor, above)
+	if above > p.floor {
+		p.floor = above
+		go remember(host, above, now)
+	}
 	before := p.gap
 	p.gap *= 2
 	if p.gap > paceMax {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -226,5 +228,35 @@ func TestUrgentForSkipsTheLineOnlyForTheFirstRequests(t *testing.T) {
 	defer cancel()
 	if err := p.wait(c, "h"); err == nil {
 		t.Fatalf("the third request must wait in line (waited %v)", time.Since(start))
+	}
+}
+
+func TestTheLearnedPaceSurvivesARestart(t *testing.T) {
+	shortPace(t, 20*time.Millisecond)
+	PaceFile = filepath.Join(t.TempDir(), "conf", "pace.json")
+	reset := func() { savedMu.Lock(); saved = nil; savedMu.Unlock(); pacers.Delete("restart.test") }
+	reset()
+	t.Cleanup(func() { PaceFile = ""; reset() })
+
+	pacerFor("restart.test").blocked("restart.test") // blocked at 20 ms: floor 30 ms
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if b, err := os.ReadFile(PaceFile); err == nil && len(b) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the pace was not saved")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	reset() // "restart": nothing in memory, only the file
+	p := pacerFor("restart.test")
+	if p.floor != 30*time.Millisecond || p.gap != 30*time.Millisecond {
+		t.Fatalf("after a restart: gap %v, floor %v", p.gap, p.floor)
+	}
+	p.easeLocked(time.Now().Add(60 * paceForget)) // a long time later it is forgotten, as without a restart
+	if p.floor != paceBase || p.gap != paceBase {
+		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
 	}
 }

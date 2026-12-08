@@ -29,7 +29,7 @@ const logo = `
 func main() {
 	app := &cli.App{
 		Name:    "goondvr",
-		Version: "4.0.1-nolag16",
+		Version: "4.0.1-nolag17",
 		Usage:   "Record your favorite streams automatically. 😎🫵",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
@@ -222,6 +222,7 @@ func start(c *cli.Context) error {
 	if server.Config.BrowserHelperServer {
 		return internal.RunBrowserHelper(c.String("browser-helper-bind"))
 	}
+	internal.PaceFile = "./conf/pace.json"
 	server.Manager, err = manager.New()
 	if err != nil {
 		return fmt.Errorf("new manager: %w", err)
