@@ -122,3 +122,23 @@ func TestAChannelTheSiteDoesNotKnowGetsItsOwnLED(t *testing.T) {
 		t.Fatalf("%v", d)
 	}
 }
+
+// A paused channel the site does not know is probed much less often than the others, so that it
+// does not take the place of the channels that are really there in every round.
+func TestAMissingPausedChannelComesUpLessOftenForProbing(t *testing.T) {
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Second)
+	ch.Config.IsPaused = true
+	before := time.Now().Add(-time.Minute).UnixNano()
+	ch.lastProbe.Store(before)
+	if ok, last := ch.ProbeCandidate(); !ok || last != before {
+		t.Fatalf("a normal paused channel: %v %d", ok, last)
+	}
+	ch.setCheck(checkNotFound)
+	if ok, last := ch.ProbeCandidate(); !ok || last != before+int64(notFoundProbeExtra) {
+		t.Fatalf("a missing one is pushed forward: %v %d", ok, last-before)
+	}
+	ch.lastProbe.Store(0)
+	if _, last := ch.ProbeCandidate(); last != 0 {
+		t.Fatal("never probed stays first in line")
+	}
+}

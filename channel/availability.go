@@ -42,13 +42,26 @@ func (ch *Channel) IsAvailable() bool {
 	return ch.Available || ch.IsOnline
 }
 
+// notFoundProbeExtra is how much longer a channel the site does not know waits for its next
+// probe: a deleted account rarely comes back, and asking for it every round only takes the place
+// of the channels that are really there (a renamed one is found by the rename check instead).
+const notFoundProbeExtra = 4 * time.Minute
+
 // ProbeCandidate reports whether the channel should be probed (it is paused and
-// not recording) and when it was probed last (unix nanoseconds, 0 = never).
+// not recording) and when it was probed last (unix nanoseconds, 0 = never). For a channel the
+// site does not know that moment is pushed forward, so that it comes up less often.
 func (ch *Channel) ProbeCandidate() (eligible bool, last int64) {
 	if !ch.Paused() || ch.Online() {
 		return false, 0
 	}
-	return true, ch.lastProbe.Load()
+	last = ch.lastProbe.Load()
+	ch.stateMu.RLock()
+	unknown := ch.check == checkNotFound
+	ch.stateMu.RUnlock()
+	if unknown && last != 0 {
+		last += int64(notFoundProbeExtra)
+	}
+	return true, last
 }
 
 // ProbeAvailability asks the site once whether the channel is broadcasting and
