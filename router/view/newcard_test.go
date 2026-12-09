@@ -36,3 +36,24 @@ func TestAChannelAddedWithoutReloadingIsObservedForUpdates(t *testing.T) {
 		t.Error("dropBox must stop observing the cards it removes")
 	}
 }
+
+// The order inside each group can be switched between name and last connection: every card carries
+// when it was last seen, the page has the selector, and the dynamic updates keep that value fresh.
+func TestTheOrderInsideEachGroupCanBeChosen(t *testing.T) {
+	src, err := os.ReadFile("templates/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := os.ReadFile("templates/channel_info.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`id="sort-select"`, `data-seen="{{ .LastSeenUnix }}"`, `SEEN_RE`, `'dvr-sort'`} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("index.html lacks %s", want)
+		}
+	}
+	if !strings.Contains(string(meta), `data-seen="{{ .LastSeenUnix }}"`) {
+		t.Error("card_meta must refresh data-seen, or the order by last seen goes stale")
+	}
+}

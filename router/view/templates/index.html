@@ -279,6 +279,12 @@
                     <input id="search-input" type="search" placeholder="{{ t $.Lang "Search channels or tags…" }}" autocomplete="off" spellcheck="false" />
                 </div>
                 <div id="search-summary" class="ts-text is-description is-small has-top-spaced-small"></div>
+                <div class="ts-select is-fluid is-small has-top-spaced-small" title="{{ t $.Lang "Order of the channels inside each group" }}">
+                    <select id="sort-select" aria-label="{{ t $.Lang "Order of the channels inside each group" }}">
+                        <option value="name">{{ t $.Lang "Order: name (A-Z)" }}</option>
+                        <option value="seen">{{ t $.Lang "Order: last seen (most recent first)" }}</option>
+                    </select>
+                </div>
                 <label class="ts-checkbox is-small has-top-spaced-small">
                     <input type="checkbox" id="only-air" />
                     {{ t $.Lang "On air or recording only" }}
@@ -1878,6 +1884,11 @@
             // scrolling, has just clicked, has a dialog open or is pointing at a button.
             const channelsList = document.getElementById('channels-list');
             const RANK_RE = /data-rank="(\d)"/;
+            const SEEN_RE = /data-seen="(\d+)"/;
+            // Order inside each group: by name, or by when the channel was last seen on air (a choice of
+            // this browser).
+            let sortMode = 'name';
+            try { if (localStorage.getItem('dvr-sort') === 'seen') sortMode = 'seen'; } catch (e) { /* storage off: by name */ }
             const REORDER_DELAY_MS = 500;       // a burst of changes becomes one move
             const REORDER_RETRY_MS = 400;       // look again while the user is busy
             const REORDER_ANIM_MS = 380;
@@ -1898,10 +1909,16 @@
                 const m = RANK_RE.exec(data);
                 if (!m) return;
                 const box = elt.closest('.ts-box');
-                if (!box || box.dataset.rank === m[1]) return;
-                box.dataset.rank = m[1];
-                if (typeof filterState !== 'undefined' && filterState.onlyAir) scheduleMetaRefresh();
-                scheduleReorder(REORDER_DELAY_MS);
+                if (!box) return;
+                let moved = false;
+                const s = SEEN_RE.exec(data);
+                if (s && box.dataset.seen !== s[1]) { box.dataset.seen = s[1]; moved = sortMode === 'seen'; }
+                if (box.dataset.rank !== m[1]) {
+                    box.dataset.rank = m[1];
+                    if (typeof filterState !== 'undefined' && filterState.onlyAir) scheduleMetaRefresh();
+                    moved = true;
+                }
+                if (moved) scheduleReorder(REORDER_DELAY_MS);
             }
 
             function scheduleReorder(delay) {
@@ -1966,9 +1983,24 @@
             }
             if (channelsList) syncSections();
 
+            const sortSelect = document.getElementById('sort-select');
+            if (sortSelect) {
+                sortSelect.value = sortMode;
+                sortSelect.addEventListener('change', function () {
+                    sortMode = sortSelect.value === 'seen' ? 'seen' : 'name';
+                    try { localStorage.setItem('dvr-sort', sortMode); } catch (e) { /* storage off: it lasts until the page is closed */ }
+                    if (channelsList) applyOrder();
+                });
+                if (sortMode !== 'name' && channelsList) document.addEventListener('DOMContentLoaded', applyOrder);
+            }
+
             function compareBoxes(a, b) {
                 const ra = Number(a.dataset.rank), rb = Number(b.dataset.rank);
                 if (ra !== rb) return ra - rb;
+                if (sortMode === 'seen') {
+                    const sa = Number(a.dataset.seen) || 0, sb = Number(b.dataset.seen) || 0;
+                    if (sa !== sb) return sb - sa; // seen most recently first; never seen last
+                }
                 const ka = a.dataset.sort, kb = b.dataset.sort;
                 return ka < kb ? -1 : (ka > kb ? 1 : 0);
             }
@@ -2937,7 +2969,7 @@
 </html>
 
 {{ define "channel_box" }}
-                <div class="channel-box ts-box is-horizontal" data-rank="{{ .Rank }}" data-sort="{{ .SortKey }}">
+                <div class="channel-box ts-box is-horizontal" data-rank="{{ .Rank }}" data-seen="{{ .LastSeenUnix }}" data-sort="{{ .SortKey }}">
                     <!-- Info Section -->
                     <div class="channel-info ts-content is-padded has-break-all" style="width: 400px; line-height: 1.45; padding-right: 0">
                         <div sse-swap="{{ .ChannelID }}-thumb">
