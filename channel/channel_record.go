@@ -81,6 +81,7 @@ func (ch *Channel) Monitor(runID uint64) {
 				errors.Is(err, internal.ErrHiddenStream) ||
 				errors.Is(err, internal.ErrAgeVerification) ||
 				errors.Is(err, internal.ErrCloudflareBlocked) ||
+				errors.Is(err, internal.ErrChannelNotFound) ||
 				errors.Is(err, internal.ErrRoomPasswordRequired)
 		}
 		onRetry := func(_ uint, err error) {
@@ -113,6 +114,8 @@ func (ch *Channel) Monitor(runID uint64) {
 				ch.Info("channel is in a private show, try again in %d min(s)", server.Config.Interval)
 			} else if errors.Is(err, internal.ErrHiddenStream) {
 				ch.Info("channel is hidden, try again in %d min(s)", server.Config.Interval)
+			} else if errors.Is(err, internal.ErrChannelNotFound) {
+				ch.Info("channel not found on the site (deleted, banned or renamed?), looking again in %d min(s)", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute))
 			} else if errors.Is(err, internal.ErrCloudflareBlocked) {
 				ch.CFBlockCount++
 				cfThresh := server.Config.CFChannelThreshold
@@ -147,6 +150,9 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 			if isExpectedOffline(err) {
 				base := time.Duration(server.Config.Interval) * time.Minute
+				if errors.Is(err, internal.ErrChannelNotFound) {
+					base = notFoundDelay(base)
+				}
 				jitter := time.Duration(rand.Int63n(int64(base/5))) - base/10 // ±10% of interval
 				return base + jitter
 			}
@@ -376,6 +382,16 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 		return nil
 	}
 	return nil
+}
+
+// notFoundDelay is how long a channel the site does not know waits to be looked for again: a
+// deleted account rarely comes back, so it is not asked every interval (a renamed one is found
+// by the rename check, which does not depend on this).
+func notFoundDelay(interval time.Duration) time.Duration {
+	if interval < 5*time.Minute {
+		return 5 * time.Minute
+	}
+	return interval
 }
 
 // seedStreamedAt asks the site when the channel last broadcast, for the "last seen" of its card.

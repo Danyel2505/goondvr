@@ -71,7 +71,7 @@ func (cb *Chaturbate) FetchAvailability(ctx context.Context, req *internal.Req, 
 	apiURL := fmt.Sprintf("%sapi/chatvideocontext/%s/", server.Config.Domain, username)
 	body, err := req.Get(ctx, apiURL)
 	if err != nil {
-		return site.Availability{}, err
+		return site.Availability{}, internal.ChannelNotFound(err)
 	}
 	// Only a clean JSON answer counts: an error page or the lobby page (what
 	// Chaturbate returns when it is overloaded) must not make a channel that is
@@ -150,7 +150,7 @@ func FetchStream(ctx context.Context, client *internal.Req, username string) (*S
 			}
 			return nil, fmt.Errorf("failed to get stream info: %w (browser fallback failed)", err)
 		}
-		return nil, fmt.Errorf("failed to get stream info: %w", err)
+		return nil, fmt.Errorf("failed to get stream info: %w", internal.ChannelNotFound(err))
 	}
 
 	return parseAPIStream(username, body)

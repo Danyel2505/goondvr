@@ -65,6 +65,9 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 		if errors.Is(err, internal.ErrNotFound) {
 			ch.NoteNotFound()
 		}
+		if errors.Is(err, internal.ErrChannelNotFound) && ch.Paused() && !ch.Online() && ch.setCheck(checkNotFound) {
+			ch.UpdateNow() // the LED
+		}
 		return err
 	}
 	if ch.Online() || !ch.Paused() {
@@ -127,6 +130,8 @@ func (ch *Channel) ApplyPresence(p *site.Presence) (airChanged, tagsChanged bool
 		look = checkLive
 	} else if p != nil {
 		look = checkPrivate // on the list, but not in public: private, group or hidden show, or away
+	} else if ch.check == checkNotFound {
+		look = checkNotFound // not being on the list says nothing about whether the channel exists
 	}
 	checkChanged := ch.setCheckLocked(look)
 	if airChanged {

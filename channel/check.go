@@ -12,11 +12,12 @@ import (
 type checkState uint8
 
 const (
-	checkPending checkState = iota // not looked at yet
-	checkLive                      // broadcasting in public
-	checkOffline                   // not broadcasting
-	checkPrivate                   // in a private or hidden show, or behind a password or age check
-	checkBlocked                   // Cloudflare answered instead of the site; it tries again by itself
+	checkPending  checkState = iota // not looked at yet
+	checkLive                       // broadcasting in public
+	checkOffline                    // not broadcasting
+	checkPrivate                    // in a private or hidden show, or behind a password or age check
+	checkBlocked                    // Cloudflare answered instead of the site; it tries again by itself
+	checkNotFound                   // the site has no such channel: deleted, banned or renamed
 )
 
 func (c checkState) String() string {
@@ -29,6 +30,8 @@ func (c checkState) String() string {
 		return "private"
 	case checkBlocked:
 		return "blocked"
+	case checkNotFound:
+		return "notfound"
 	}
 	return "checking"
 }
@@ -69,6 +72,8 @@ func checkFromError(err error) (c checkState, ok bool) {
 		return checkPrivate, true
 	case errors.Is(err, internal.ErrCloudflareBlocked):
 		return checkBlocked, true
+	case errors.Is(err, internal.ErrChannelNotFound):
+		return checkNotFound, true
 	}
 	return 0, false
 }

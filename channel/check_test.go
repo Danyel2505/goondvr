@@ -1,6 +1,8 @@
 package channel
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -87,5 +89,36 @@ func TestCheckedCountsOnlyTheChannelsTheSiteAnsweredAbout(t *testing.T) {
 		if got := ch.Checked(); got != c.want {
 			t.Errorf("%v recording=%v: %v, want %v", c.state, c.rec, got, c.want)
 		}
+	}
+}
+
+func TestAChannelTheSiteDoesNotKnowGetsItsOwnLED(t *testing.T) {
+	api := internal.ChannelNotFound(fmt.Errorf("failed to get stream info: %w", internal.ErrNotFound))
+	if c, ok := checkFromError(api); !ok || c != checkNotFound {
+		t.Fatalf("a 404 of the room API: %v %v", c, ok)
+	}
+	if !errors.Is(api, internal.ErrNotFound) {
+		t.Fatal("it must still count as a 404 for the rename check")
+	}
+	if _, ok := checkFromError(internal.ErrNotFound); ok {
+		t.Fatal("a 404 of a playlist or a segment says nothing about the channel")
+	}
+	if checkNotFound.String() != "notfound" {
+		t.Fatal(checkNotFound.String())
+	}
+
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Second)
+	ch.setCheck(checkNotFound)
+	ch.stateMu.RLock()
+	name, checked := ch.checkNameLocked(), ch.check != checkPending
+	ch.stateMu.RUnlock()
+	if name != "notfound" || !checked || !ch.Checked() {
+		t.Fatalf("LED %q, checked %v", name, ch.Checked())
+	}
+	if d := notFoundDelay(time.Minute); d != 5*time.Minute {
+		t.Fatalf("a missing channel is looked for every %v, want 5 min", d)
+	}
+	if d := notFoundDelay(30 * time.Minute); d != 30*time.Minute {
+		t.Fatalf("%v", d)
 	}
 }

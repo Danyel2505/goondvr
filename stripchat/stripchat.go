@@ -162,7 +162,7 @@ func fetchStreamViaLegacyAPI(ctx context.Context, req *internal.Req, username st
 
 	body, err := req.DoRequest(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("stripchat: fetch cam: %w", err)
+		return nil, fmt.Errorf("stripchat: fetch cam: %w", internal.ChannelNotFound(err))
 	}
 	if body == "" {
 		internal.DumpParseFailure("stripchat cam response", body)
