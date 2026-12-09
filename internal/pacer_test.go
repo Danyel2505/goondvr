@@ -129,8 +129,8 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 func TestPacerKeepsAFloorAfterABlockAndLowersItSlowly(t *testing.T) {
 	shortPace(t, 20*time.Millisecond) // step 80 ms, ease 120 ms, forget 800 ms
 	p := newTestPacer()
-	p.blocked("h") // blocked at 20 ms: the gap doubles, the floor is half as much again
-	if p.gap != 40*time.Millisecond || p.floor != 30*time.Millisecond {
+	p.blocked("h") // blocked at 20 ms: the gap doubles, the floor is as slow as the new gap
+	if p.gap != 40*time.Millisecond || p.floor != 40*time.Millisecond {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
 	}
 	t0 := p.lastBlock
@@ -141,7 +141,7 @@ func TestPacerKeepsAFloorAfterABlockAndLowersItSlowly(t *testing.T) {
 
 	p.lastStep = time.Time{} // a block at the floor pace: the floor goes up, not down
 	p.blocked("h")
-	if p.floor != 45*time.Millisecond || p.gap != 60*time.Millisecond {
+	if p.floor != 80*time.Millisecond || p.gap != 80*time.Millisecond {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
 	}
 	floor := p.floor
@@ -151,7 +151,7 @@ func TestPacerKeepsAFloorAfterABlockAndLowersItSlowly(t *testing.T) {
 	}
 
 	p.easeLocked(p.lastBlock.Add(paceForget)) // a quiet spell: the floor falls by a tenth, slowly
-	if p.floor != 45*time.Millisecond*9/10 || p.gap != p.floor {
+	if p.floor != 72*time.Millisecond || p.gap != p.floor {
 		t.Fatalf("the floor must fall by a tenth: gap %v, floor %v", p.gap, p.floor)
 	}
 	p.easeLocked(p.lastBlock.Add(60 * paceForget)) // and in the end the site is trusted again
@@ -238,7 +238,7 @@ func TestTheLearnedPaceSurvivesARestart(t *testing.T) {
 	reset()
 	t.Cleanup(func() { PaceFile = ""; reset() })
 
-	pacerFor("restart.test").blocked("restart.test") // blocked at 20 ms: floor 30 ms
+	pacerFor("restart.test").blocked("restart.test") // blocked at 20 ms: floor 40 ms
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		if b, err := os.ReadFile(PaceFile); err == nil && len(b) > 0 {
@@ -252,11 +252,55 @@ func TestTheLearnedPaceSurvivesARestart(t *testing.T) {
 
 	reset() // "restart": nothing in memory, only the file
 	p := pacerFor("restart.test")
-	if p.floor != 30*time.Millisecond || p.gap != 30*time.Millisecond {
+	if p.floor != 40*time.Millisecond || p.gap != 40*time.Millisecond {
 		t.Fatalf("after a restart: gap %v, floor %v", p.gap, p.floor)
 	}
 	p.easeLocked(time.Now().Add(60 * paceForget)) // a long time later it is forgotten, as without a restart
 	if p.floor != paceBase || p.gap != paceBase {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
+	}
+}
+
+func TestThePacerCountsTheRequestsThatWentOut(t *testing.T) {
+	shortPace(t, 5*time.Millisecond)
+	p := newTestPacer()
+	for i := 0; i < 5; i++ {
+		if err := p.wait(context.Background(), "h"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	if n := p.sinceLocked(now, time.Minute); n != 5 {
+		t.Fatalf("%d requests in the last minute, want 5", n)
+	}
+	if n := p.sinceLocked(now.Add(time.Hour), time.Minute); n != 0 {
+		t.Fatalf("%d requests an hour later, want 0", n)
+	}
+}
+
+func TestRequestsAlreadyWaitingSlowDownWhenTheGapGrows(t *testing.T) {
+	shortPace(t, 20*time.Millisecond)
+	paceEase = time.Hour // no easing while the test runs (shortPace puts it back)
+	p := newTestPacer()
+	out := make(chan time.Time, 6)
+	for i := 0; i < 6; i++ { // six in line, 20 ms apart
+		go func() { _ = p.wait(context.Background(), "h"); out <- time.Now() }()
+	}
+	prev := <-out // the first goes at once
+	p.mu.Lock()
+	p.gap, p.lastBlock, p.lastStep = 100*time.Millisecond, time.Now(), time.Now() // as after a block
+	p.mu.Unlock()
+	shortest := time.Hour
+	for i := 0; i < 5; i++ { // all of them are awaited, so that none outlives the test
+		at := <-out
+		if d := at.Sub(prev); d < shortest {
+			shortest = d
+		}
+		prev = at
+	}
+	if shortest < 80*time.Millisecond {
+		t.Fatalf("the ones already waiting went out %v apart, want about 100 ms", shortest)
 	}
 }

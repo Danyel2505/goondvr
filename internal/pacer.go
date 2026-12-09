@@ -106,12 +106,32 @@ func remember(host string, floor time.Duration, at time.Time) {
 type pacer struct {
 	mu        sync.Mutex
 	next      time.Time // when the next request in line may start
+	last      time.Time // when the last request went out
 	gap       time.Duration
 	floor     time.Duration // the gap does not shrink below this while the last block is recent
 	floorAt   time.Time     // since when the floor stands (it falls by a tenth every paceForget)
 	lastBlock time.Time     // last time a block came back
 	lastStep  time.Time     // last time the gap changed
 	lastLog   time.Time
+	starts    [1024]int64 // when the last requests really started (unix nanos, a ring), for the log
+	nstarts   int
+}
+
+// startedLocked records that a request is going out now.
+func (p *pacer) startedLocked(now time.Time) {
+	p.starts[p.nstarts%len(p.starts)] = now.UnixNano()
+	p.nstarts++
+}
+
+// sinceLocked counts the requests that went out in the last d.
+func (p *pacer) sinceLocked(now time.Time, d time.Duration) int {
+	n, from := 0, now.Add(-d).UnixNano()
+	for _, t := range p.starts {
+		if t >= from {
+			n++
+		}
+	}
+	return n
 }
 
 var pacers sync.Map // host -> *pacer
@@ -160,13 +180,17 @@ func (p *pacer) easeLocked(now time.Time) {
 	}
 }
 
-// wait blocks until it is this request's turn (or ctx ends).
+// wait blocks until it is this request's turn (or ctx ends). The turn reserved on arrival keeps
+// the order of the line; on top of that no request goes out less than the current gap after the
+// last one, so that when a block makes the gap longer, the requests already waiting slow down
+// too instead of going out at the old pace and being blocked one after another.
 func (p *pacer) wait(ctx context.Context, host string) error {
 	p.mu.Lock()
 	now := time.Now()
 	p.easeLocked(now)
+	urgent := isUrgent(ctx)
 	slot := p.next
-	if slot.Before(now) || isUrgent(ctx) {
+	if slot.Before(now) || urgent {
 		slot = now
 	}
 	if after := slot.Add(p.gap); after.After(p.next) {
@@ -174,17 +198,30 @@ func (p *pacer) wait(ctx context.Context, host string) error {
 	}
 	p.mu.Unlock()
 
-	d := slot.Sub(now)
-	if d <= 0 {
-		return ctx.Err()
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	for d := slot.Sub(now); ; {
+		if d > 0 {
+			t := time.NewTimer(d)
+			select {
+			case <-t.C:
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			}
+		} else if err := ctx.Err(); err != nil {
+			return err
+		}
+		p.mu.Lock()
+		now = time.Now()
+		p.easeLocked(now)
+		ready := p.last.Add(p.gap)
+		if urgent || !now.Before(ready) {
+			p.last = now
+			p.startedLocked(now)
+			p.mu.Unlock()
+			return nil
+		}
+		d = ready.Sub(now)
+		p.mu.Unlock()
 	}
 }
 
@@ -199,7 +236,7 @@ func (p *pacer) blocked(host string) {
 		return
 	}
 	// (not the builtin min: this package has its own, for ints)
-	above := p.gap + p.gap/2 // well above the gap that was blocked
+	above := p.gap * 2 // clearly slower than the gap that was blocked
 	if above > paceMax {
 		above = paceMax
 	}
@@ -215,7 +252,12 @@ func (p *pacer) blocked(host string) {
 	p.lastStep = now
 	if now.Sub(p.lastLog) >= paceLog {
 		p.lastLog = now
-		log.Printf("WARN  %s: Cloudflare blocked a request; page requests slowed from one every %s to one every %s, and will not go faster than one every %s for a while", host, before, p.gap, p.floor)
+		backlog := p.next.Sub(now).Round(time.Second)
+		if backlog < 0 {
+			backlog = 0
+		}
+		log.Printf("WARN  %s: Cloudflare blocked a request after %d requests in the last 10 s and %d in the last minute (%s of requests waiting); page requests slowed from one every %s to one every %s, and will not go faster than one every %s for a while",
+			host, p.sinceLocked(now, 10*time.Second), p.sinceLocked(now, time.Minute), backlog, before, p.gap, p.floor)
 	}
 }
 
