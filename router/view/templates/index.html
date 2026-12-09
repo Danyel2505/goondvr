@@ -2179,6 +2179,9 @@
                 channelsList.insertBefore(box, next || null);
                 syncSections();
                 htmx.process(box);
+                // The card is only updated while it is near the screen, and the observer that says so
+                // knows the cards of the first page load: without this the new card never got an update.
+                if (cardObserver) box.querySelectorAll('[sse-swap]').forEach(function (e) { cardObserver.observe(e); });
                 const d = box.querySelector('[data-q]');
                 if (d) readBoxMeta(box, escapeAttr(d.getAttribute('data-q') || ''), escapeAttr(d.getAttribute('data-tags') || ''));
                 initThumbSwitchers(box);
@@ -2208,7 +2211,11 @@
             function dropBox(box) {
                 const id = swapIdOf(box);
                 const last = allBoxes().length <= 1;
-                box.querySelectorAll('[sse-swap]').forEach(function (e) { pendingCards.delete(e); });
+                box.querySelectorAll('[sse-swap]').forEach(function (e) {
+                    pendingCards.delete(e);
+                    visibleCards.delete(e);
+                    if (cardObserver) cardObserver.unobserve(e);
+                });
                 thumbState.delete(id);
                 htmx.remove(box);
                 if (last) { location.reload(); return; } // nothing left: the page shows its "no channels" message
