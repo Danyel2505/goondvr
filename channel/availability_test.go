@@ -144,3 +144,24 @@ func TestRankOfTheFourSections(t *testing.T) {
 		}
 	}
 }
+
+// The answer of a probe also tells the title and the profile picture, so a paused channel keeps
+// them (and the #tags in the title) up to date with no request of their own.
+func TestAProbeKeepsTheTitleAndPictureOfAPausedChannel(t *testing.T) {
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Millisecond)
+	ch.Config.IsPaused = true
+	var body atomic.Value
+	var calls atomic.Int32
+	body.Store(`{"room_status":"offline","hls_source":"","room_title":"new show #fun","broadcaster_gender":"f","summary_card_image":"https://img/x.jpg"}`)
+	fakeRoomAPI(t, &body, &calls)
+	if err := ch.ProbeAvailability(t.Context(), internal.NewReq()); err != nil {
+		t.Fatal(err)
+	}
+	info := ch.ExportInfo()
+	if info.RoomTitle != "new show #fun" || info.Gender != "f" || info.SummaryCardImage != "https://img/x.jpg" {
+		t.Fatalf("title %q gender %q picture %q", info.RoomTitle, info.Gender, info.SummaryCardImage)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("%d requests", calls.Load())
+	}
+}

@@ -83,6 +83,7 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 		}
 		return err
 	}
+	ch.noteRoomMeta(av.RoomTitle, av.Gender, av.SummaryCardImage) // the same answer, nothing more to ask
 	if ch.Online() || !ch.Paused() {
 		return nil // it was resumed meanwhile: Monitor owns the state from now on
 	}

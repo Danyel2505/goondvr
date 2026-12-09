@@ -38,6 +38,12 @@ type Availability struct {
 	Live         bool   // broadcasting in public, i.e. it could be recorded
 	NumViewers   int    // 0 when unknown
 	LiveThumbURL string // address of the newest preview snapshot, when the site works that way
+
+	// What the same answer says about the room, so that a paused channel keeps its title (and the
+	// tags in it) and its profile picture up to date without another request. Empty = not told.
+	RoomTitle        string
+	Gender           string
+	SummaryCardImage string
 }
 
 // AvailabilitySource is implemented by sites that can say whether a channel is

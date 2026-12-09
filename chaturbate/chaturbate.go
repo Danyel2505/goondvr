@@ -69,7 +69,7 @@ func (cb *Chaturbate) FetchStream(ctx context.Context, req *internal.Req, userna
 // error and the caller backs off).
 func (cb *Chaturbate) FetchAvailability(ctx context.Context, req *internal.Req, username string) (site.Availability, error) {
 	apiURL := fmt.Sprintf("%sapi/chatvideocontext/%s/", server.Config.Domain, username)
-	body, err := req.Get(ctx, apiURL)
+	body, err := fetchRoom(ctx, req, apiURL, true)
 	if err != nil {
 		return site.Availability{}, internal.ChannelNotFound(err)
 	}
@@ -80,11 +80,13 @@ func (cb *Chaturbate) FetchAvailability(ctx context.Context, req *internal.Req, 
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
 		return site.Availability{}, fmt.Errorf("chaturbate: availability answer is not JSON: %w", err)
 	}
+	meta := site.Availability{RoomTitle: resp.RoomTitle, Gender: resp.Gender, SummaryCardImage: resp.SummaryCardImage}
 	switch {
 	case resp.HLSSource != "":
-		return site.Availability{Live: true, NumViewers: resp.NumViewers}, nil
+		meta.Live, meta.NumViewers = true, resp.NumViewers
+		return meta, nil
 	case resp.RoomStatus != "" || resp.Code != "":
-		return site.Availability{}, nil // offline, private, hidden, password-protected: cannot be recorded
+		return meta, nil // offline, private, hidden, password-protected: cannot be recorded
 	}
 	return site.Availability{}, fmt.Errorf("chaturbate: availability answer has no room status")
 }
@@ -127,7 +129,7 @@ type apiResponse struct {
 
 func FetchStream(ctx context.Context, client *internal.Req, username string) (*Stream, error) {
 	apiURL := fmt.Sprintf("%sapi/chatvideocontext/%s/", server.Config.Domain, username)
-	body, err := client.Get(ctx, apiURL)
+	body, err := fetchRoom(ctx, client, apiURL, false)
 	if err != nil {
 		if errors.Is(err, internal.ErrCloudflareBlocked) {
 			if body, berr := internal.BrowserAPIGet(ctx, server.Config.Domain, apiURL); berr == nil {

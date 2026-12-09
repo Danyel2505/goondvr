@@ -193,34 +193,8 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 
 	// Update static metadata whenever the site API returns it, even if the room
 	// is currently offline/private/hidden.
-	changed := false
-	thumbChanged := false
 	if streamInfo != nil {
-		ch.stateMu.Lock()
-		if streamInfo.RoomTitle != "" && streamInfo.RoomTitle != ch.RoomTitle {
-			ch.RoomTitle = streamInfo.RoomTitle
-			ch.Config.RoomTitle = streamInfo.RoomTitle
-			changed = true
-		}
-		if streamInfo.Gender != "" && streamInfo.Gender != ch.Gender {
-			ch.Gender = streamInfo.Gender
-			ch.Config.Gender = streamInfo.Gender
-			changed = true
-		}
-		if streamInfo.SummaryCardImage != "" && streamInfo.SummaryCardImage != ch.SummaryCardImage {
-			ch.SummaryCardImage = streamInfo.SummaryCardImage
-			ch.Config.SummaryCardImage = streamInfo.SummaryCardImage
-			changed = true
-			thumbChanged = true
-		}
-		ch.stateMu.Unlock()
-		if changed {
-			server.Manager.SaveConfigSoon()
-			if thumbChanged {
-				ch.UpdateThumb()
-			}
-			ch.UpdateNow()
-		}
+		ch.noteRoomMeta(streamInfo.RoomTitle, streamInfo.Gender, streamInfo.SummaryCardImage)
 	}
 
 	if err != nil {
@@ -382,6 +356,37 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 		return nil
 	}
 	return nil
+}
+
+// noteRoomMeta keeps what the site says about the room (title, gender, profile picture) and
+// redraws the card if something changed. Empty values mean "not told" and change nothing.
+func (ch *Channel) noteRoomMeta(title, gender, card string) {
+	changed, thumbChanged := false, false
+	ch.stateMu.Lock()
+	if title != "" && title != ch.RoomTitle {
+		ch.RoomTitle = title
+		ch.Config.RoomTitle = title
+		changed = true
+	}
+	if gender != "" && gender != ch.Gender {
+		ch.Gender = gender
+		ch.Config.Gender = gender
+		changed = true
+	}
+	if card != "" && card != ch.SummaryCardImage {
+		ch.SummaryCardImage = card
+		ch.Config.SummaryCardImage = card
+		changed = true
+		thumbChanged = true
+	}
+	ch.stateMu.Unlock()
+	if changed {
+		server.Manager.SaveConfigSoon()
+		if thumbChanged {
+			ch.UpdateThumb()
+		}
+		ch.UpdateNow()
+	}
 }
 
 // notFoundDelay is how long a channel the site does not know waits to be looked for again: a
