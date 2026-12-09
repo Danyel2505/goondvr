@@ -87,7 +87,7 @@ func fetchRoom(ctx context.Context, req *internal.Req, apiURL string, fresh bool
 		}
 		// The caller that made the request may have been cancelled (a pause): that says nothing
 		// about this one, which asks again.
-		if a.err != nil && (errors.Is(a.err, context.Canceled) || errors.Is(a.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+		if a.err != nil && (errors.Is(a.err, context.Canceled) || errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, internal.ErrBusy)) && ctx.Err() == nil {
 			continue
 		}
 		return a.body, a.err

@@ -300,3 +300,56 @@ func TestStartUpChecksTheMostRecentlyActiveChannelsFirst(t *testing.T) {
 		t.Fatalf("order %v, want %s", names, want)
 	}
 }
+
+// The channels set to record by themselves are probed first, and every cycle; the ones that are only
+// shown wait for a longer cycle and give way when there are more channels than a round can ask about.
+func TestArmedChannelsAreProbedFirstAndMoreOften(t *testing.T) {
+	m, f, req := presenceRig(t, "", "armed", "idle1", "idle2", "idle3")
+	v, _ := m.Channels.Load(entity.ChannelID("chaturbate", "armed"))
+	on := true
+	v.(*channel.Channel).Apply(entity.ChannelPatch{AutoRecord: &on})
+
+	oldCycle, oldWorkers, oldFactor := probeCycle, probeWorkers, probeIdleFactor
+	probeCycle, probeWorkers, probeIdleFactor = 500*time.Millisecond, 2, 3 // (the pacer spaces the probes by 250 ms: a round is not instant)
+	defer func() { probeCycle, probeWorkers, probeIdleFactor = oldCycle, oldWorkers, oldFactor }()
+	need := map[string]bool{"chaturbate": true}
+	probed := func() (armed bool, idle int) {
+		m.Channels.Range(func(_, c any) bool {
+			ch := c.(*channel.Channel)
+			if _, last := ch.ProbeCandidate(); last != 0 {
+				if ch.Config.Username == "armed" {
+					armed = true
+				} else {
+					idle++
+				}
+			}
+			return true
+		})
+		return
+	}
+
+	// Four never probed, room for two: the armed one is surely among them.
+	m.probeRound(req, need)
+	if armed, idle := probed(); !armed || idle != 1 {
+		t.Fatalf("first round: armed probed %v, idle probed %d (want true, 1)", armed, idle)
+	}
+	m.probeRound(req, need) // the other two idle ones
+	if _, idle := probed(); idle != 3 {
+		t.Fatalf("second round: %d idle probed, want 3", idle)
+	}
+	before := f.roomCalls.Load()
+
+	// After a cycle only the armed one is due again; the idle ones wait for 3 cycles.
+	time.Sleep(300 * time.Millisecond)
+	m.probeRound(req, need)
+	if got := f.roomCalls.Load() - before; got != 1 {
+		t.Fatalf("after one cycle %d channels were probed, want only the armed one", got)
+	}
+	before = f.roomCalls.Load()
+	time.Sleep(1200 * time.Millisecond)
+	m.probeRound(req, need)
+	m.probeRound(req, need)
+	if got := f.roomCalls.Load() - before; got < 3 {
+		t.Fatalf("after 3 cycles the idle ones are due again: only %d probes", got)
+	}
+}

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -302,5 +303,32 @@ func TestRequestsAlreadyWaitingSlowDownWhenTheGapGrows(t *testing.T) {
 	}
 	if shortest < 80*time.Millisecond {
 		t.Fatalf("the ones already waiting went out %v apart, want about 100 ms", shortest)
+	}
+}
+
+// An optional request is not made while the line is long, and takes its turn when it is short; the
+// ones that are not optional always wait their turn.
+func TestAnOptionalRequestIsNotMadeWhileTheLineIsLong(t *testing.T) {
+	shortPace(t, 100*time.Millisecond)
+	old := paceLowLine
+	paceLowLine = 3
+	defer func() { paceLowLine = old }()
+	p := newTestPacer()
+	low := Low(context.Background())
+	if err := p.wait(low, "h"); err != nil { // nobody waiting
+		t.Fatalf("an optional request on an empty line: %v", err)
+	}
+	queue(t, p, "h", 6) // a line of 600 ms: more than 3 gaps
+	time.Sleep(20 * time.Millisecond)
+	if err := p.wait(low, "h"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("an optional request must not lengthen a long line: %v", err)
+	}
+	if err := p.wait(Urgent(low), "h"); err != nil {
+		t.Fatalf("urgent wins over optional: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if err := p.wait(ctx, "h"); errors.Is(err, ErrBusy) {
+		t.Fatal("a normal request is never refused for the length of the line")
 	}
 }

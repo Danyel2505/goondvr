@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -24,17 +25,23 @@ import (
 // site has relaxed. The starting gap is cautious (4 requests a second at most) because the
 // first block is the one that costs: a channel waits for its retry and the site gets stricter.
 // A request that is urgent (a channel that has just been added, the lists of the presence
-// engine) does not wait in the line, but it still takes a slot.
+// engine) does not wait in the line, but it still takes a slot. One that is optional (the
+// look at a channel nobody asked to record) is not made at all while the line is long, so
+// that it never delays the ones that are.
 //
 // (Variables only so that tests can shorten them.)
 var (
-	paceBase   = 250 * time.Millisecond // normal gap between two page requests to the same host
-	paceMax    = 4 * time.Second
-	paceStep   = 5 * time.Second  // the gap doubles at most this often
-	paceEase   = 30 * time.Second // and shrinks by a fifth after this long without a block
-	paceForget = 10 * time.Minute // the floor falls by a tenth after this long without a block
-	paceLog    = time.Minute      // the log tells about blocks at most this often
+	paceBase    = 250 * time.Millisecond // normal gap between two page requests to the same host
+	paceMax     = 4 * time.Second
+	paceStep    = 5 * time.Second  // the gap doubles at most this often
+	paceEase    = 30 * time.Second // and shrinks by a fifth after this long without a block
+	paceForget  = 10 * time.Minute // the floor falls by a tenth after this long without a block
+	paceLog     = time.Minute      // the log tells about blocks at most this often
+	paceLowLine = 4                // optional requests are refused when this many requests (gaps) are already waiting
 )
+
+// ErrBusy is what an optional request (see Low) gets when the line to the site is long.
+var ErrBusy = errors.New("the line to the site is long: optional request not made")
 
 type urgentKey struct{}
 type pacedKey struct{}
@@ -49,6 +56,14 @@ func UrgentFor(ctx context.Context, n int32) context.Context {
 	left.Store(n)
 	return context.WithValue(ctx, urgentKey{}, left)
 }
+
+type lowKey struct{}
+
+// Low marks the requests made with ctx as optional: while more than paceLowLine requests are
+// already waiting for their turn they are not made (ErrBusy) instead of making the line longer.
+func Low(ctx context.Context) context.Context { return context.WithValue(ctx, lowKey{}, true) }
+
+func isLow(ctx context.Context) bool { return ctx.Value(lowKey{}) != nil }
 
 func isUrgent(ctx context.Context) bool {
 	switch v := ctx.Value(urgentKey{}).(type) {
@@ -189,6 +204,10 @@ func (p *pacer) wait(ctx context.Context, host string) error {
 	now := time.Now()
 	p.easeLocked(now)
 	urgent := isUrgent(ctx)
+	if !urgent && isLow(ctx) && p.next.Sub(now) > time.Duration(paceLowLine)*p.gap {
+		p.mu.Unlock()
+		return ErrBusy
+	}
 	slot := p.next
 	if slot.Before(now) || urgent {
 		slot = now

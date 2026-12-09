@@ -48,6 +48,7 @@ var (
 	listUnconfiguredRecheck = 30 * time.Second
 
 	probeCycle        = 60 * time.Second
+	probeIdleFactor   = 4                       // a paused channel that is not set to record by itself is probed this many times less often than one that is
 	probeMinSpacing   = 1500 * time.Millisecond // between two batches of probeWorkers: 2 requests a second at most, half of what the pacer lets through
 	probeMaxSpacing   = 6 * time.Second
 	probeFirstSpacing = 150 * time.Millisecond // between channels never probed yet
@@ -296,11 +297,12 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.Duration {
 	e := &m.presence
 	type cand struct {
-		ch   *channel.Channel
-		last int64
+		ch    *channel.Channel
+		key   int64 // when it is due: the oldest first
+		armed bool  // set to record by itself: it comes first and is never skipped
 	}
 	var due []cand
-	n := 0
+	armedN, idleN := 0, 0
 	firstRound := false
 	now := time.Now().UnixNano()
 
@@ -323,12 +325,31 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 		if !needProbe[ch.Config.Site] && !confirming {
 			return true
 		}
-		n++
-		if confirming || last == 0 || now-last >= int64(probeCycle) {
-			due = append(due, cand{ch, last})
+		// The channels that will start recording when they go on air are the ones that matter: they
+		// are probed first and every cycle; the others (only shown, never recorded) a few times
+		// less often, and not at all while the line to the site is long (see internal.Low).
+		armed := ch.AutoActive()
+		cycle := int64(probeCycle)
+		if armed {
+			armedN++
+		} else {
+			idleN++
+			cycle *= int64(probeIdleFactor)
+		}
+		if confirming || last == 0 || now-last >= cycle {
+			key := last + cycle
+			switch {
+			case confirming:
+				key = -1
+			case last == 0 && armed:
+				key = 0
+			case last == 0:
+				key = 1
+			}
 			if last == 0 {
 				firstRound = true
 			}
+			due = append(due, cand{ch, key, armed || confirming})
 		}
 		return true
 	})
@@ -342,7 +363,7 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	if len(due) == 0 {
 		return 0
 	}
-	sort.Slice(due, func(i, j int) bool { return due[i].last < due[j].last })
+	sort.Slice(due, func(i, j int) bool { return due[i].key < due[j].key })
 	if len(due) > probeWorkers {
 		due = due[:probeWorkers]
 	}
@@ -352,9 +373,12 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	blocked := false
 	for _, c := range due {
 		wg.Add(1)
-		go func(ch *channel.Channel) {
+		go func(ch *channel.Channel, armed bool) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			if !armed {
+				ctx = internal.Low(ctx)
+			}
 			err := ch.ProbeAvailability(ctx, req)
 			cancel()
 			id := ch.Config.Site + "__" + strings.ToLower(ch.Config.Username)
@@ -369,10 +393,11 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 				blocked = true
 				mu.Unlock()
 			}
-		}(c.ch)
+		}(c.ch, c.armed)
 	}
 	wg.Wait()
 
+	n := armedN + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
 	wait := probeSpacing(n, len(due), firstRound)
 	e.mu.Lock()
 	if blocked {
