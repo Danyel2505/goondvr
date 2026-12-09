@@ -60,10 +60,6 @@
             .thumb-layer { position: absolute; inset: 0; background-size: contain; background-position: center; background-repeat: no-repeat; opacity: 0; }
 
             /* Toggle overlay buttons */
-            .img-switcher-bar { position: absolute; bottom: 5px; right: 5px; display: flex; gap: 3px; }
-            .img-sw-btn { background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.18); color: rgba(255,255,255,0.65); border-radius: 4px; padding: 2px 7px; font-size: 11px; cursor: pointer; line-height: 1.6; transition: background 0.15s; }
-            .img-sw-btn:hover { background: rgba(0,0,0,0.8); color: #fff; }
-            .img-sw-btn.is-active { background: rgba(255,255,255,0.18); color: #fff; border-color: rgba(255,255,255,0.45); }
 
             /* Grid / collapsed layout helpers */
             .grid-room-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1297,17 +1293,13 @@
                 return (scope || document).querySelectorAll('.view-' + currentView + ' .img-switcher');
             }
 
-            function savedThumbMode(switcher) {
-                const isLive = switcher.dataset.isLive.trim() === 'true';
-                const hasCard = switcher.dataset.hasCard === '1';
-                const defaultMode = isLive ? 'live' : (hasCard ? 'card' : 'live');
-                return readStored('dvr-thumb-' + switcher.dataset.channelId) || defaultMode;
-            }
-
-            // The mode a card really shows: a profile picture is only possible when there is one.
+            // One picture per card, the cheapest one that is useful: the live preview while the channel
+            // is on the air (straight from the site's image server, renewed only while the card is on
+            // screen), otherwise the profile picture (one download, kept by the browser). There is no
+            // switch between the two: showing both only doubled the downloads.
             function effectiveThumbMode(switcher) {
-                const mode = savedThumbMode(switcher);
-                return (mode === 'card' && switcher.dataset.hasCard !== '1') ? 'live' : mode;
+                const isLive = switcher.dataset.isLive.trim() === 'true';
+                return (isLive || switcher.dataset.hasCard !== '1') ? 'live' : 'card';
             }
 
             // What is known about the previews of each channel. The cards are redrawn
@@ -1399,9 +1391,6 @@
                 const el = switcher.querySelector('.channel-thumb-img');
                 if (!el) return;
                 const mode = effectiveThumbMode(switcher);
-                switcher.querySelectorAll('.img-sw-btn').forEach(btn => {
-                    btn.classList.toggle('is-active', btn.dataset.mode === mode);
-                });
                 const channelID = switcher.dataset.channelId;
                 const st = thumbInfo(channelID);
                 if (mode === 'live') {
@@ -1612,18 +1601,6 @@
                     else ensureThumb(switcher, Date.now());
                 });
             }
-
-            // Click on the profile/live buttons of a card.
-            document.body.addEventListener('click', function(e) {
-                const btn = e.target.closest('.img-sw-btn');
-                if (!btn) return;
-                const switcher = btn.closest('.img-switcher');
-                const channelID = switcher.dataset.channelId;
-                writeStored('dvr-thumb-' + channelID, btn.dataset.mode);
-                if (btn.dataset.mode === 'live') thumbDueNow(thumbInfo(channelID)); // asked for it: refresh now
-                paintThumb(switcher);
-                ensureThumb(switcher, Date.now());
-            });
 
             setInterval(tickThumbs, 1000);
             document.addEventListener('visibilitychange', function() { if (!document.hidden) tickThumbs(); });

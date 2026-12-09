@@ -57,3 +57,17 @@ func TestTheOrderInsideEachGroupCanBeChosen(t *testing.T) {
 		t.Error("card_meta must refresh data-seen, or the order by last seen goes stale")
 	}
 }
+
+// The card shows one picture, chosen by itself (live preview while on air, the profile picture otherwise):
+// no buttons to switch, so no second download for the same card.
+func TestACardShowsOnePictureChosenByItself(t *testing.T) {
+	for _, f := range []string{"templates/index.html", "templates/channel_info.html"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), "img-sw-btn") {
+			t.Errorf("%s still has the buttons that switch the picture", f)
+		}
+	}
+}

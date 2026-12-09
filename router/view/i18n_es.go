@@ -221,8 +221,6 @@ var esText = map[string]string{
 	"Detect:":                  "Detección:",
 	"Detect: no match":         "Detección: sin coincidencia",
 	"Settings of this channel": "Ajustes de este canal",
-	"Profile photo":            "Foto de perfil",
-	"Live preview":             "Vista previa en vivo",
 	"Names this account used before. The site now sends them to the current name.": "Nombres que usó antes esta cuenta. El sitio ahora los redirige al nombre actual.",
 	"Former names:":    "Nombres anteriores:",
 	"RECORDING":        "GRABANDO",
