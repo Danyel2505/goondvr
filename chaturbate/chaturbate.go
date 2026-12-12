@@ -221,13 +221,14 @@ func parseAPIStream(username, body string) (*Stream, error) {
 		return meta, nil
 	}
 
+	detail := roomDetail(body)
 	switch resp.RoomStatus {
 	case "private":
-		return meta, internal.ErrPrivateStream
+		return meta, internal.WithDetail(internal.ErrPrivateStream, detail)
 	case "hidden":
-		return meta, internal.ErrHiddenStream
+		return meta, internal.WithDetail(internal.ErrHiddenStream, detail)
 	default:
-		return meta, internal.ErrChannelOffline
+		return meta, internal.WithDetail(internal.ErrChannelOffline, detail)
 	}
 }
 

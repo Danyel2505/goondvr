@@ -766,6 +766,7 @@ func (m *Manager) ResumeChannel(channelID string) error {
 	}
 	ch := thing.(*channel.Channel)
 	ch.UserResumed()
+	ch.CheckFirst() // somebody clicked and is waiting for the answer: the first look does not wait in the line
 	ch.Resume(0)
 	m.SaveConfigSoon()
 	return nil

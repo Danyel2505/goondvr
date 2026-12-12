@@ -84,7 +84,18 @@ func (ch *Channel) Monitor(runID uint64) {
 				errors.Is(err, internal.ErrChannelNotFound) ||
 				errors.Is(err, internal.ErrRoomPasswordRequired)
 		}
+		firstAnswer := true // the first "not on air" answer after the channel was started or resumed is explained in the log
 		onRetry := func(_ uint, err error) {
+			explain := ""
+			if d := internal.Detail(err); d != "" && firstAnswer {
+				explain = " [the site answered: " + d + "]"
+				if (errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) || errors.Is(err, internal.ErrChannelOffline)) && server.Config.Cookies == "" {
+					explain += " [no cookies are set: the site sees an anonymous visitor, which can differ from your browser; Settings > Cookies]"
+				}
+			}
+			if errors.Is(err, internal.ErrChannelOffline) || errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) {
+				firstAnswer = false
+			}
 			// The site said the channel is not broadcasting in public (a hidden or
 			// private show cannot be recorded either): it is no longer "available".
 			// Cancellation (pause) and transient errors say nothing about it.
@@ -109,11 +120,11 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 
 			if errors.Is(err, internal.ErrChannelOffline) {
-				ch.Info("channel is offline, try again in %d min(s)", server.Config.Interval)
+				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
-				ch.Info("channel is in a private show, try again in %d min(s)", server.Config.Interval)
+				ch.Info("channel is in a private show, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrHiddenStream) {
-				ch.Info("channel is hidden, try again in %d min(s)", server.Config.Interval)
+				ch.Info("channel is hidden, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrChannelNotFound) {
 				ch.Info("channel not found on the site (deleted, banned or renamed?), looking again in %d min(s)", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute))
 			} else if errors.Is(err, internal.ErrCloudflareBlocked) {
