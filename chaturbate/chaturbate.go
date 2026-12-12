@@ -193,11 +193,22 @@ func FetchLastBroadcast(ctx context.Context, req *internal.Req, username string)
 
 func parseAPIStream(username, body string) (*Stream, error) {
 	var resp apiResponse
+	// A field of an unexpected type (a number where a text was, say) does not make the rest of the
+	// answer unreadable: Unmarshal fills the others, and the log tells which one was odd.
+	oddField := ""
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		if server.Config.Debug {
-			fmt.Printf("[DEBUG] API parse fallback for %s: %v\n", username, err)
+		var typeErr *json.UnmarshalTypeError
+		if !errors.As(err, &typeErr) {
+			if server.Config.Debug {
+				fmt.Printf("[DEBUG] API parse fallback for %s: %v\n", username, err)
+			}
+			stream, perr := parseLooseAPIStream(body)
+			if perr != nil {
+				perr = internal.WithDetail(perr, err.Error()+"; "+roomDetail(body))
+			}
+			return stream, perr
 		}
-		return parseLooseAPIStream(body)
+		oddField = " [" + err.Error() + "]"
 	}
 
 	if resp.Code == "unauthorized" {
@@ -221,7 +232,7 @@ func parseAPIStream(username, body string) (*Stream, error) {
 		return meta, nil
 	}
 
-	detail := roomDetail(body)
+	detail := roomDetail(body) + oddField
 	switch resp.RoomStatus {
 	case "private":
 		return meta, internal.WithDetail(internal.ErrPrivateStream, detail)

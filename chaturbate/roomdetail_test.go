@@ -56,3 +56,23 @@ func TestTheDecisiveFieldsComeFirst(t *testing.T) {
 		t.Fatalf("does not say it left some out: %s", d)
 	}
 }
+
+// A field of an odd type must not turn the answer into "not parseable": the rest is read, and the
+// log says which field was odd. An answer that is not JSON at all is explained too.
+func TestAnOddFieldDoesNotHideTheRoomStatus(t *testing.T) {
+	old := server.Config
+	server.Config = &entity.Config{}
+	defer func() { server.Config = old }()
+	_, err := parseAPIStream("x", `{"room_status":"private","hls_source":"","num_viewers":"n/a"}`)
+	if !errors.Is(err, internal.ErrPrivateStream) || !strings.Contains(internal.Detail(err), "num_viewers") {
+		t.Fatalf("%v / %q", err, internal.Detail(err))
+	}
+	stream, err := parseAPIStream("x", `{"room_status":"public","hls_source":"https://x/a.m3u8","num_viewers":"n/a"}`)
+	if err != nil || stream.HLSSource == "" {
+		t.Fatalf("a room on the air with an odd field must still record: %v", err)
+	}
+	_, err = parseAPIStream("x", `{"room_status":"private","hls_source":,}`)
+	if !errors.Is(err, internal.ErrPrivateStream) || !strings.Contains(internal.Detail(err), "not JSON") {
+		t.Fatalf("%v / %q", err, internal.Detail(err))
+	}
+}
