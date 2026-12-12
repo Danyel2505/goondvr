@@ -22,7 +22,7 @@ func TestAPrivateAnswerCarriesWhatTheSiteSaid(t *testing.T) {
 		t.Fatalf("still a private show for everything that checks it: %v", err)
 	}
 	d := internal.Detail(err)
-	for _, want := range []string{`room_status="private"`, `hls_source=""`, `num_users=12`, `edge_region="us-west"`, `summary_card_image="<url>"`, `allow_private_shows=true`} {
+	for _, want := range []string{`room_status="private"`, `hls_source=""`, `num_users=12`, `edge_region="us-west"`, `allow_private_shows=true`} {
 		if !strings.Contains(d, want) {
 			t.Errorf("detail lacks %s: %s", want, d)
 		}
@@ -38,5 +38,21 @@ func TestAnAnswerThatIsNotJSONIsShownShort(t *testing.T) {
 	d := roomDetail("<html>" + strings.Repeat("x", 500))
 	if !strings.Contains(d, "not JSON") || len(d) > 150 {
 		t.Fatalf("%q", d)
+	}
+}
+
+// The answer has dozens of fields about the broadcaster that explain nothing: the ones that say why the
+// room is not on the air come first, so a long answer cannot cut them off.
+func TestTheDecisiveFieldsComeFirst(t *testing.T) {
+	body := `{"age":19,"allow_anonymous_tipping":false,"apps_running":"[]","broadcaster_gender":"female","broadcaster_uid":"T4EW25C","room_status":"offline","hls_source":"","zzz_last":1}`
+	d := roomDetail(body)
+	if !strings.HasPrefix(d, `room_status="offline" hls_source=""`) {
+		t.Fatalf("decisive fields not first: %s", d)
+	}
+	if strings.Contains(d, "broadcaster_uid") || strings.Contains(d, "apps_running") {
+		t.Fatalf("noise shown: %s", d)
+	}
+	if !strings.Contains(d, "more fields not shown") {
+		t.Fatalf("does not say it left some out: %s", d)
 	}
 }

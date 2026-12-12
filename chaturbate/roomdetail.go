@@ -11,10 +11,15 @@ import (
 // secretish keys are never shown: the answer of a logged-in session can carry the viewer's own data.
 var secretish = regexp.MustCompile(`(?i)token|auth|csrf|session|cookie|password|viewer|balance|email|hash|signature|secret|key|user`)
 
-// roomDetail is a short one-line view of what the room API answered (the plain values only, no
-// addresses and nothing that looks private), so that a channel that counts as private or offline
-// while it can be watched in the browser can be explained from the log. It never fails: an answer
-// that is not JSON is shown as its first characters.
+// aboutAir are the fields that say whether the room is on the air and why not (the answer has
+// dozens more about the broadcaster, tips and apps that explain nothing here).
+var aboutAir = regexp.MustCompile(`(?i)status|hls|code|live|online|offline|private|show|block|ban|geo|country|region|users|viewers|away|hidden|password|age_verif|restrict|stream|edge`)
+
+// roomDetail is a short one-line view of what the room API answered: the fields that tell why
+// the room is not on the air, the decisive ones first (the plain values only, no addresses and
+// nothing that looks private), so that a channel that counts as private or offline while it can
+// be watched in the browser can be explained from the log. It never fails: an answer that is not
+// JSON is shown as its first characters.
 func roomDetail(body string) string {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(body), &m); err != nil {
@@ -29,29 +34,37 @@ func roomDetail(body string) string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	first := map[string]int{"room_status": 0, "hls_source": 1, "code": 2}
+	rank := func(k string) int {
+		if r, ok := first[k]; ok {
+			return r
+		}
+		return 3
+	}
+	sort.SliceStable(keys, func(i, j int) bool { return rank(keys[i]) < rank(keys[j]) })
 	var parts []string
 	for _, k := range keys {
-		if k == "room_status" || strings.HasPrefix(k, "num_") || !secretish.MatchString(k) {
-			switch v := m[k].(type) {
-			case string:
-				if strings.Contains(v, "://") {
-					v = "<url>"
-				} else if len(v) > 30 {
-					v = v[:30] + "…"
-				}
-				if v != "" {
-					parts = append(parts, fmt.Sprintf("%s=%q", k, v))
-				} else {
-					parts = append(parts, k+`=""`)
-				}
-			case float64, bool:
-				parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+		_, decisive := first[k]
+		if !decisive && (!aboutAir.MatchString(k) || secretish.MatchString(k) && !strings.HasPrefix(k, "num_")) {
+			continue
+		}
+		switch v := m[k].(type) {
+		case string:
+			if strings.Contains(v, "://") {
+				v = "<url>"
+			} else if len(v) > 30 {
+				v = v[:30] + "…"
 			}
+			parts = append(parts, fmt.Sprintf("%s=%q", k, v))
+		case float64, bool:
+			parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+		case nil:
+			parts = append(parts, k+"=null")
 		}
 	}
 	s := strings.Join(parts, " ")
-	if len(s) > 400 {
-		s = s[:400] + "…"
+	if len(s) > 500 {
+		s = s[:500] + "…"
 	}
-	return s
+	return fmt.Sprintf("%s (+%d more fields not shown)", s, len(m)-len(parts))
 }
