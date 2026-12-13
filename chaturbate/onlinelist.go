@@ -121,7 +121,7 @@ func (cb *Chaturbate) ListOnline(ctx context.Context, req *internal.Req, want ma
 
 		body, err := req.GetBytes(ctx, u.String())
 		if err != nil {
-			if errors.Is(err, internal.ErrPrivateStream) { // HTTP 403
+			if errors.Is(err, internal.ErrForbidden) { // HTTP 403
 				return nil, errors.New("chaturbate: the online list refused the request (is the affiliate id right?)")
 			}
 			return nil, err

@@ -1,7 +1,10 @@
 package chaturbate
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -88,5 +91,26 @@ func TestTheLogLineIsShortForAPublicRoomAndFullForAPrivateOne(t *testing.T) {
 	got := roomLine("private", false, `{"room_status":"private","num_users":12,"cookie":"abc"}`)
 	if !strings.Contains(got, `room_status="private"`) || strings.Contains(got, "abc") {
 		t.Fatalf("private: %q", got)
+	}
+}
+
+// A room API that answers 403 is a refusal, not a private show: it can be told apart (and the
+// browser fallback is tried), and what the site said is kept.
+func TestARoomAnswering403IsARefusalNotAPrivateShow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "cloudflare")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("error code: 1020"))
+	}))
+	defer srv.Close()
+	old := server.Config
+	server.Config = &entity.Config{Domain: srv.URL + "/"}
+	defer func() { server.Config = old }()
+	_, err := FetchStream(context.Background(), internal.NewReq(), "someone")
+	if !errors.Is(err, internal.ErrForbidden) {
+		t.Fatalf("err = %v", err)
+	}
+	if d := internal.Detail(err); !strings.Contains(d, "HTTP 403") || !strings.Contains(d, "error code: 1020") {
+		t.Fatalf("detail = %q", d)
 	}
 }

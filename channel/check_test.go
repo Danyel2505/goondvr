@@ -22,8 +22,9 @@ func TestCheckFromErrorSaysWhatTheSiteAnswered(t *testing.T) {
 		{internal.ErrAgeVerification, checkPrivate, true},
 		{internal.ErrRoomPasswordRequired, checkPrivate, true},
 		{internal.ErrCloudflareBlocked, checkBlocked, true},
-		{internal.ErrNotFound, 0, false}, // says nothing about being on the air
-		{ioTimeout{}, 0, false},          // a network hiccup keeps what was known
+		{errors.Join(internal.ErrForbidden, internal.ErrPrivateStream), checkBlocked, true}, // a 403 matches both: it is a refusal, not a private show
+		{internal.ErrNotFound, 0, false},                                                    // says nothing about being on the air
+		{ioTimeout{}, 0, false},                                                             // a network hiccup keeps what was known
 	} {
 		if got, ok := checkFromError(c.err); ok != c.ok || (ok && got != c.want) {
 			t.Errorf("%v: %v %v, want %v %v", c.err, got, ok, c.want, c.ok)

@@ -86,6 +86,7 @@ func (ch *Channel) Monitor(runID uint64) {
 		}
 		firstAnswer := true // the first "not on air" answer after the channel was started or resumed is explained in the log
 		onRetry := func(_ uint, err error) {
+			refused := errors.Is(err, internal.ErrForbidden) // a 403 also matches ErrPrivateStream, but it is not a private show
 			explain := ""
 			if d := internal.Detail(err); d != "" && firstAnswer {
 				explain = " [the site answered: " + d + "]"
@@ -93,15 +94,15 @@ func (ch *Channel) Monitor(runID uint64) {
 					explain += " [no cookies are set: the site sees an anonymous visitor, which can differ from your browser; Settings > Cookies]"
 				}
 			}
-			if errors.Is(err, internal.ErrChannelOffline) || errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) {
+			if refused || errors.Is(err, internal.ErrChannelOffline) || errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) {
 				firstAnswer = false
 			}
 			// The site said the channel is not broadcasting in public (a hidden or
 			// private show cannot be recorded either): it is no longer "available".
 			// Cancellation (pause) and transient errors say nothing about it.
-			if errors.Is(err, internal.ErrChannelOffline) ||
+			if !refused && (errors.Is(err, internal.ErrChannelOffline) ||
 				errors.Is(err, internal.ErrPrivateStream) ||
-				errors.Is(err, internal.ErrHiddenStream) {
+				errors.Is(err, internal.ErrHiddenStream)) {
 				ch.setAvailable(false)
 			}
 			if c, ok := checkFromError(err); ok {
@@ -121,6 +122,8 @@ func (ch *Channel) Monitor(runID uint64) {
 
 			if errors.Is(err, internal.ErrChannelOffline) {
 				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
+			} else if refused {
+				ch.Info("the site refused the request (HTTP 403), it is not a private show: try cookies and the browser's User-Agent (Settings > Cookies), trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
 				ch.Info("channel is in a private show, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrHiddenStream) {

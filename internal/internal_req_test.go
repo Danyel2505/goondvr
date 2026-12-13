@@ -177,3 +177,15 @@ func TestA403CarriesWhoAnsweredAndGoesToTheLogFile(t *testing.T) {
 		t.Fatalf("log file: %q", s)
 	}
 }
+
+// A 403 is told apart from a private show (ErrForbidden), and still matches ErrPrivateStream for
+// the code that has always taken it for one.
+func TestA403IsForbiddenAndStillMatchesPrivate(t *testing.T) {
+	var err error = forbidden{}
+	if !errors.Is(err, ErrForbidden) || !errors.Is(err, ErrPrivateStream) || errors.Is(err, ErrCloudflareBlocked) {
+		t.Fatal("a 403 must match ErrForbidden and ErrPrivateStream only")
+	}
+	if errors.Is(ErrPrivateStream, ErrForbidden) {
+		t.Fatal("a real private show is not forbidden")
+	}
+}

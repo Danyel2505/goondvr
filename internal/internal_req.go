@@ -171,9 +171,9 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		// The site said "forbidden": counted as a private show, as it always was here, but with
-		// what it answered, because it is not necessarily one (the site also says it to what it rejects).
-		return fail(WithDetail(fmt.Errorf("forbidden: %w", ErrPrivateStream), fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
+		// The site said "forbidden": it still matches ErrPrivateStream, but carries what it answered
+		// because it is not necessarily a private show (the site also says it to what it rejects).
+		return fail(WithDetail(forbidden{}, fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
 	}
 
 	return b, err
@@ -263,7 +263,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		return "", fmt.Errorf("forbidden: %w", ErrPrivateStream)
+		return "", forbidden{}
 	}
 
 	return string(b), nil
