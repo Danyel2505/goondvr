@@ -102,11 +102,11 @@ func loadSavedLocked() {
 }
 
 func remember(host string, floor time.Duration, at time.Time) {
-	if PaceFile == "" {
-		return
-	}
 	savedMu.Lock()
 	defer savedMu.Unlock()
+	if PaceFile == "" { // read under the lock: a test changes it while an earlier block is still being saved
+		return
+	}
 	loadSavedLocked()
 	saved[host] = savedPace{FloorMs: floor.Milliseconds(), At: at.Unix()}
 	b, err := json.Marshal(saved)

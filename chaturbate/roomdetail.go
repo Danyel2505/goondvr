@@ -15,6 +15,15 @@ var secretish = regexp.MustCompile(`(?i)token|auth|csrf|session|cookie|password|
 // dozens more about the broadcaster, tips and apps that explain nothing here).
 var aboutAir = regexp.MustCompile(`(?i)status|hls|code|live|online|offline|private|show|block|ban|geo|country|region|users|viewers|away|hidden|password|age_verif|restrict|stream|edge`)
 
+// roomLine is the line of the log file for an answer of the room API: short when the room is on
+// the air or plainly offline, with the explanation (roomDetail) for anything else.
+func roomLine(status string, hls bool, body string) string {
+	if hls || status == "public" || status == "offline" {
+		return fmt.Sprintf("room_status=%q hls=%v", status, hls)
+	}
+	return roomDetail(body)
+}
+
 // roomDetail is a short one-line view of what the room API answered: the fields that tell why
 // the room is not on the air, the decisive ones first (the plain values only, no addresses and
 // nothing that looks private), so that a channel that counts as private or offline while it can

@@ -160,6 +160,13 @@ func (ch *Channel) ApplyPresence(p *site.Presence) (airChanged, tagsChanged bool
 	}
 	ch.stateMu.Unlock()
 	ch.lastProbe.Store(time.Now().UnixNano())
+	if airChanged || checkChanged {
+		show, viewers := "", 0
+		if p != nil {
+			show, viewers = p.Show, p.NumViewers
+		}
+		internal.Diag("PRESENCE %s: on the air=%v, listed=%v, show=%q, viewers=%d", ch.Config.Username, live, p != nil, show, viewers)
+	}
 
 	if airChanged {
 		ch.UpdateThumb() // the card switches between the profile photo and the live preview

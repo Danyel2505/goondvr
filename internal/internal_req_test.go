@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -141,4 +145,35 @@ func (l *countingListener) Accept() (net.Conn, error) {
 		l.n.Add(1)
 	}
 	return c, err
+}
+
+// A 403 is still counted as a private show, but it carries what the site said (who answered and the
+// first words), and the request is written to the log file with its code, never with its query.
+func TestA403CarriesWhoAnsweredAndGoesToTheLogFile(t *testing.T) {
+	useConfig(t)
+	path := filepath.Join(t.TempDir(), "goondvr.log")
+	oldOut := log.Writer()
+	defer func() { log.SetOutput(oldOut); fileLog = nil }()
+	if _, err := StartLogFile(path); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "cloudflare")
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<html>Access denied</html>"))
+	}))
+	defer srv.Close()
+	_, err := NewReq().GetBytes(context.Background(), srv.URL+"/api/room/someone/?token=SECRET")
+	if !errors.Is(err, ErrPrivateStream) {
+		t.Fatalf("err = %v", err)
+	}
+	if d := Detail(err); !strings.Contains(d, "HTTP 403") || !strings.Contains(d, `server="cloudflare"`) || !strings.Contains(d, "Access denied") {
+		t.Fatalf("detail = %q", d)
+	}
+	b, _ := os.ReadFile(path)
+	s := string(b)
+	if !strings.Contains(s, "/api/room/someone/ -> 403") || !strings.Contains(s, "blocked=") || strings.Contains(s, "SECRET") {
+		t.Fatalf("log file: %q", s)
+	}
 }

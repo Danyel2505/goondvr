@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"github.com/HeapOfChaos/goondvr/channel"
@@ -29,7 +30,7 @@ const logo = `
 // appVersion is <upstream release>-nolag<build> (community <version of the fork's Release>): the
 // first two say which program and which build of this fork it is, the last one is the tag
 // community-v<version> that the build is published under.
-const appVersion = "4.0.1-nolag22 (community 0.22.0)"
+const appVersion = "4.0.1-nolag23 (community 0.23.0)"
 
 func main() {
 	app := &cli.App{
@@ -200,6 +201,11 @@ func main() {
 				Value: "https://chaturbate.com/",
 			},
 			&cli.StringFlag{
+				Name:  "log-file",
+				Usage: "File that keeps the log (the console lines plus every request to the site and what it answered); empty = no file",
+				Value: "./logs/goondvr.log",
+			},
+			&cli.StringFlag{
 				Name:  "stripchat-pdkey",
 				Usage: "Stripchat MOUFLON v2 decryption key (auto-extracted if omitted)",
 				Value: "",
@@ -212,8 +218,30 @@ func main() {
 	}
 }
 
+// setOrNone says whether a setting has a value without ever writing the value (cookies, keys).
+func setOrNone(v string) string {
+	if v == "" {
+		return "none"
+	}
+	return "set"
+}
+
+// logBanner opens each run in the log file with the version and the settings that decide how the
+// site answers.
+func logBanner(cfg *entity.Config) {
+	internal.Diag("START version=%s %s/%s %s", appVersion, runtime.GOOS, runtime.GOARCH, runtime.Version())
+	internal.Diag("START domain=%s interval=%d min port=%s browser=%q debug=%v", cfg.Domain, cfg.Interval, cfg.Port, cfg.BrowserMode, cfg.Debug)
+	internal.Diag("START cookies=%s user-agent=%s presence-list=%s (the values are never written here)",
+		setOrNone(cfg.Cookies), setOrNone(cfg.UserAgent), setOrNone(cfg.PresenceCampaign+cfg.PresenceListURL))
+}
+
 func start(c *cli.Context) error {
 	fmt.Println(logo)
+
+	logPath, logErr := internal.StartLogFile(c.String("log-file"))
+	if logPath != "" {
+		fmt.Printf("📝 Log file: %s (send it to find out what goes on)\n", logPath)
+	}
 
 	var err error
 	server.Config, err = config.New(c)
@@ -224,6 +252,10 @@ func start(c *cli.Context) error {
 		return fmt.Errorf("load settings: %w", err)
 	}
 	config.ApplyExplicitOverrides(server.Config, c)
+	if logErr != nil {
+		log.Printf("WARN  the log file %q could not be opened: %v", c.String("log-file"), logErr)
+	}
+	logBanner(server.Config)
 	if server.Config.BrowserHelperServer {
 		return internal.RunBrowserHelper(c.String("browser-helper-bind"))
 	}

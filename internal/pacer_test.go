@@ -234,10 +234,11 @@ func TestUrgentForSkipsTheLineOnlyForTheFirstRequests(t *testing.T) {
 
 func TestTheLearnedPaceSurvivesARestart(t *testing.T) {
 	shortPace(t, 20*time.Millisecond)
-	PaceFile = filepath.Join(t.TempDir(), "conf", "pace.json")
+	setPaceFile := func(p string) { savedMu.Lock(); PaceFile = p; savedMu.Unlock() }
+	setPaceFile(filepath.Join(t.TempDir(), "conf", "pace.json"))
 	reset := func() { savedMu.Lock(); saved = nil; savedMu.Unlock(); pacers.Delete("restart.test") }
 	reset()
-	t.Cleanup(func() { PaceFile = ""; reset() })
+	t.Cleanup(func() { setPaceFile(""); reset() })
 
 	pacerFor("restart.test").blocked("restart.test") // blocked at 20 ms: floor 40 ms
 	deadline := time.Now().Add(2 * time.Second)

@@ -229,6 +229,7 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 	ctx, cancel := context.WithTimeout(internal.Urgent(context.Background()), listTimeout) // a few requests that tell the state of every channel: not worth waiting in line
 	found, err := src.ListOnline(ctx, req, want)
 	cancel()
+	internal.Diag("LIST %s: asked about %d channels, %d are on the air in the list, error: %v", siteName, len(want), len(found), err)
 
 	e.mu.Lock()
 	ls := e.listFor(siteName)
@@ -371,7 +372,11 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	blocked := false
+	armedDue := 0
 	for _, c := range due {
+		if c.armed {
+			armedDue++
+		}
 		wg.Add(1)
 		go func(ch *channel.Channel, armed bool) {
 			defer wg.Done()
@@ -381,6 +386,9 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 			}
 			err := ch.ProbeAvailability(ctx, req)
 			cancel()
+			if err != nil {
+				internal.Diag("PROBE %s: %v", ch.Config.Username, err)
+			}
 			id := ch.Config.Site + "__" + strings.ToLower(ch.Config.Username)
 			e.mu.Lock()
 			if err == nil {
@@ -399,6 +407,7 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 
 	n := armedN + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
 	wait := probeSpacing(n, len(due), firstRound)
+	internal.Diag("PROBE round: %d channels probed (%d set to record by themselves), the next in %s", len(due), armedDue, wait)
 	e.mu.Lock()
 	if blocked {
 		if e.probeBlock == 0 {

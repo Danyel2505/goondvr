@@ -76,3 +76,17 @@ func TestAnOddFieldDoesNotHideTheRoomStatus(t *testing.T) {
 		t.Fatalf("%v / %q", err, internal.Detail(err))
 	}
 }
+
+// The log line is short for an answer that explains itself and complete for any other.
+func TestTheLogLineIsShortForAPublicRoomAndFullForAPrivateOne(t *testing.T) {
+	if got := roomLine("public", true, `{"room_status":"public","hls_source":"https://x/y.m3u8"}`); got != `room_status="public" hls=true` {
+		t.Fatalf("public: %q", got)
+	}
+	if got := roomLine("offline", false, `{"room_status":"offline"}`); got != `room_status="offline" hls=false` {
+		t.Fatalf("offline: %q", got)
+	}
+	got := roomLine("private", false, `{"room_status":"private","num_users":12,"cookie":"abc"}`)
+	if !strings.Contains(got, `room_status="private"`) || strings.Contains(got, "abc") {
+		t.Fatalf("private: %q", got)
+	}
+}

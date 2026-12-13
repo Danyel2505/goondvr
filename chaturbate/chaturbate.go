@@ -78,8 +78,10 @@ func (cb *Chaturbate) FetchAvailability(ctx context.Context, req *internal.Req, 
 	// on air look offline, so anything else is "could not tell".
 	var resp apiResponse
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		internal.Diag("ROOM %s (probe): not JSON: %v; %s", username, err, roomDetail(body))
 		return site.Availability{}, fmt.Errorf("chaturbate: availability answer is not JSON: %w", err)
 	}
+	internal.Diag("ROOM %s (probe): %s", username, roomLine(resp.RoomStatus, resp.HLSSource != "", body))
 	meta := site.Availability{RoomTitle: resp.RoomTitle, Gender: resp.Gender, SummaryCardImage: resp.SummaryCardImage}
 	switch {
 	case resp.HLSSource != "":
@@ -206,10 +208,13 @@ func parseAPIStream(username, body string) (*Stream, error) {
 			if perr != nil {
 				perr = internal.WithDetail(perr, err.Error()+"; "+roomDetail(body))
 			}
+			internal.Diag("ROOM %s (stream, read the loose way: %v): error=%v; %s", username, err, perr, roomDetail(body))
 			return stream, perr
 		}
 		oddField = " [" + err.Error() + "]"
 	}
+
+	internal.Diag("ROOM %s (stream): %s%s", username, roomLine(resp.RoomStatus, resp.HLSSource != "", body), oddField)
 
 	if resp.Code == "unauthorized" {
 		return nil, internal.ErrRoomPasswordRequired

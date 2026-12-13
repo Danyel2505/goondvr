@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"sort"
 	"strings"
 	"sync"
@@ -102,14 +103,20 @@ func (h *Req) GetSegmentBytes(ctx context.Context, url string) ([]byte, error) {
 }
 
 func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) {
+	started := time.Now()
 	req, cancel, err := h.CreateRequest(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("new request: %w", err)
 	}
 	defer cancel()
+	waited := time.Since(started)                     // the wait for the turn (see pacer.go), before the request itself
+	logged := !pooled && path.Ext(req.URL.Path) == "" // pages and APIs, not media: only these go to the log file
 
 	resp, err := h.client.Do(req)
 	if err != nil {
+		if logged {
+			Diag("HTTP GET %s%s -> error after %s (waited %s): %s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, strings.ReplaceAll(err.Error(), req.URL.String(), req.URL.Host+req.URL.Path))
+		}
 		return nil, fmt.Errorf("client do: %w", err)
 	}
 	defer resp.Body.Close()
@@ -119,6 +126,9 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
+		if logged {
+			Diag("HTTP GET %s%s -> 404 took=%s waited=%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited)
+		}
 		return nil, ErrNotFound
 	}
 
@@ -142,8 +152,16 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 		dumpDebugResponse(req.URL.String(), resp, b)
 	}
 
+	blocked := isCloudflareBlockedResponse(resp, b)
+	if logged {
+		line := fmt.Sprintf("HTTP GET %s%s -> %d took=%s waited=%s bytes=%d", req.URL.Host, req.URL.Path, resp.StatusCode, time.Since(started)-waited, waited, len(b))
+		if resp.StatusCode >= 400 || blocked {
+			line += " blocked=" + fmt.Sprint(blocked) + " " + answerSummary(resp, b)
+		}
+		Diag("%s", line)
+	}
 	// Check for Cloudflare protection
-	if isCloudflareBlockedResponse(resp, b) {
+	if blocked {
 		h.paceBlocked(strings.ToLower(req.URL.Host))
 		return fail(ErrCloudflareBlocked)
 	}
@@ -153,7 +171,9 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		return fail(fmt.Errorf("forbidden: %w", ErrPrivateStream))
+		// The site said "forbidden": counted as a private show, as it always was here, but with
+		// what it answered, because it is not necessarily one (the site also says it to what it rejects).
+		return fail(WithDetail(fmt.Errorf("forbidden: %w", ErrPrivateStream), fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
 	}
 
 	return b, err
@@ -707,4 +727,15 @@ func dumpDebugRequest(req *http.Request) {
 		return
 	}
 	fmt.Printf("[DEBUG]   Cookies: %s\n", strings.Join(cookieInfo, ", "))
+}
+
+// answerSummary is what tells who is answering and why, in a line: the headers that say whether
+// it is Cloudflare's wall or the site itself, and the first words of the body. Nothing the
+// answer carries for the viewer (cookies) is included.
+func answerSummary(resp *http.Response, body []byte) string {
+	text := strings.Join(strings.Fields(string(body[:min(len(body), 600)])), " ")
+	if len(text) > 120 {
+		text = text[:120] + "…"
+	}
+	return fmt.Sprintf("server=%q cf-mitigated=%q content-type=%q body=%q", resp.Header.Get("Server"), resp.Header.Get("Cf-Mitigated"), resp.Header.Get("Content-Type"), text)
 }
