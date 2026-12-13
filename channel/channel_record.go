@@ -86,11 +86,12 @@ func (ch *Channel) Monitor(runID uint64) {
 		}
 		firstAnswer := true // the first "not on air" answer after the channel was started or resumed is explained in the log
 		onRetry := func(_ uint, err error) {
-			refused := errors.Is(err, internal.ErrForbidden) // a 403 also matches ErrPrivateStream, but it is not a private show
+			refused := errors.Is(err, internal.ErrForbidden)  // a 403 also matches ErrPrivateStream, but it is not a private show
+			video := errors.Is(err, internal.ErrVideoRefused) // the 403 came from the video server, to which no cookie is sent
 			explain := ""
 			if d := internal.Detail(err); d != "" && firstAnswer {
 				explain = " [the site answered: " + d + "]"
-				if (errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) || errors.Is(err, internal.ErrChannelOffline)) && server.Config.Cookies == "" {
+				if !video && (errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) || errors.Is(err, internal.ErrChannelOffline)) && server.Config.Cookies == "" {
 					explain += " [no cookies are set: the site sees an anonymous visitor, which can differ from your browser; Settings > Cookies]"
 				}
 			}
@@ -122,6 +123,8 @@ func (ch *Channel) Monitor(runID uint64) {
 
 			if errors.Is(err, internal.ErrChannelOffline) {
 				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
+			} else if video {
+				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show; the log file says what was tried, trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if refused {
 				ch.Info("the site refused the request (HTTP 403), it is not a private show: try cookies and the browser's User-Agent (Settings > Cookies), trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
@@ -232,7 +235,33 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 
 	set := ch.Settings()
 	playlist, err := chaturbate.FetchPlaylist(ctx, streamInfo.HLSURL, set.Resolution, set.Framerate, streamInfo.CDNReferer, streamInfo.MouflonPDKey)
+	if err != nil && errors.Is(err, internal.ErrForbidden) && streamInfo.CDNReferer == "" {
+		// The site says it is on the air and its video server says 403: a private show would not have
+		// an address. Look again asking in other ways (internal.FindVariant) and keep the one that works.
+		if name, ok := internal.FindVariant(ctx, func(ctx context.Context) error {
+			req.CloseIdle() // the connections kept open may be of the other family
+			si, err := s.FetchStream(ctx, req, ch.Config.Username)
+			if err != nil {
+				return err
+			}
+			if si == nil {
+				return internal.ErrChannelOffline
+			}
+			pl, err := chaturbate.FetchPlaylist(ctx, si.HLSURL, set.Resolution, set.Framerate, si.CDNReferer, si.MouflonPDKey)
+			if err != nil {
+				return err
+			}
+			streamInfo, playlist = si, pl
+			return nil
+		}); ok {
+			ch.Info("the video server accepted the requests made with %s; they are made so from now on", name)
+			err = nil
+		}
+	}
 	if err != nil {
+		if errors.Is(err, internal.ErrForbidden) {
+			return fmt.Errorf("get playlist: %w: %w", internal.ErrVideoRefused, err)
+		}
 		return fmt.Errorf("get playlist: %w", err)
 	}
 

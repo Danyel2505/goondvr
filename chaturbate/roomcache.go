@@ -37,12 +37,13 @@ var rooms struct {
 
 // fetchRoom is req.Get(apiURL), with the sharing described above (fresh: do not reuse a finished answer).
 func fetchRoom(ctx context.Context, req *internal.Req, apiURL string, fresh bool) (string, error) {
+	key := apiURL + "|" + internal.VariantName(ctx) // an answer got one way is not shared with another (see internal.FindVariant)
 	for {
 		rooms.mu.Lock()
 		if rooms.m == nil {
 			rooms.m = map[string]*roomAnswer{}
 		}
-		a := rooms.m[apiURL]
+		a := rooms.m[key]
 		if a != nil {
 			select {
 			case <-a.done:
@@ -54,7 +55,7 @@ func fetchRoom(ctx context.Context, req *internal.Req, apiURL string, fresh bool
 		}
 		if a == nil {
 			a = &roomAnswer{done: make(chan struct{})}
-			rooms.m[apiURL] = a
+			rooms.m[key] = a
 			if len(rooms.m) > 1024 {
 				for k, v := range rooms.m {
 					select {

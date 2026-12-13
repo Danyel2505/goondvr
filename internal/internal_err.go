@@ -13,6 +13,7 @@ var (
 	ErrChannelOffline        = errors.New("channel offline")
 	ErrPrivateStream         = errors.New("channel is in a private show")
 	ErrForbidden             = errors.New("the site refused the request (HTTP 403)")
+	ErrVideoRefused          = errors.New("the video server refused the playlist (HTTP 403)")
 	ErrHiddenStream          = errors.New("channel is hidden")
 	ErrRoomPasswordRequired  = errors.New("room requires a password")
 	ErrPaused            = errors.New("channel paused")

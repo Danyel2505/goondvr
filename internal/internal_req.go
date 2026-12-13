@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/HeapOfChaos/goondvr/server"
@@ -79,6 +81,7 @@ func CreateTransport() *http.Transport {
 	newTransport.TLSClientConfig = &tls.Config{
 		InsecureSkipVerify: true,
 	}
+	newTransport.DialContext = dialContext() // like the default one, but a variant can ask for one family of addresses
 	return newTransport
 }
 
@@ -102,6 +105,10 @@ func (h *Req) GetSegmentBytes(ctx context.Context, url string) ([]byte, error) {
 	return h.get(ctx, url, true)
 }
 
+// CloseIdle drops the connections kept open for later requests, so that the next ones are made
+// anew (after a variant asks for another family of addresses).
+func (h *Req) CloseIdle() { h.client.CloseIdleConnections() }
+
 func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) {
 	started := time.Now()
 	req, cancel, err := h.CreateRequest(ctx, url)
@@ -109,13 +116,28 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 		return nil, fmt.Errorf("new request: %w", err)
 	}
 	defer cancel()
-	waited := time.Since(started)                     // the wait for the turn (see pacer.go), before the request itself
-	logged := !pooled && path.Ext(req.URL.Path) == "" // pages and APIs, not media: only these go to the log file
+	waited := time.Since(started) // the wait for the turn (see pacer.go), before the request itself
+	ext := path.Ext(req.URL.Path)
+	playlist := ext == ".m3u8"
+	logged := !pooled && (ext == "" || playlist) // pages, APIs and playlists, not segments: only these go to the log file
+	var remote atomic.Value                      // the address of the server that answered: its family says IPv4 or IPv6
+	if logged && fileLog != nil {
+		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+			GotConn: func(i httptrace.GotConnInfo) { remote.Store(i.Conn.RemoteAddr().String()) },
+		}))
+	}
+	how := func() string { // how the request was made, for the log file
+		s, _ := remote.Load().(string)
+		if v := VariantName(req.Context()); v != "" {
+			return fmt.Sprintf(" via=%s variant=%q", s, v)
+		}
+		return " via=" + s
+	}
 
 	resp, err := h.client.Do(req)
 	if err != nil {
 		if logged {
-			Diag("HTTP GET %s%s -> error after %s (waited %s): %s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, strings.ReplaceAll(err.Error(), req.URL.String(), req.URL.Host+req.URL.Path))
+			Diag("HTTP GET %s%s -> error after %s (waited %s): %s%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, strings.ReplaceAll(err.Error(), req.URL.String(), req.URL.Host+req.URL.Path), how())
 		}
 		return nil, fmt.Errorf("client do: %w", err)
 	}
@@ -127,7 +149,7 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 
 	if resp.StatusCode == http.StatusNotFound {
 		if logged {
-			Diag("HTTP GET %s%s -> 404 took=%s waited=%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited)
+			Diag("HTTP GET %s%s -> 404 took=%s waited=%s%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, how())
 		}
 		return nil, ErrNotFound
 	}
@@ -153,8 +175,8 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 
 	blocked := isCloudflareBlockedResponse(resp, b)
-	if logged {
-		line := fmt.Sprintf("HTTP GET %s%s -> %d took=%s waited=%s bytes=%d", req.URL.Host, req.URL.Path, resp.StatusCode, time.Since(started)-waited, waited, len(b))
+	if logged && !(playlist && resp.StatusCode < 400 && !blocked) { // a recording asks for its playlist every second or two: only the failures
+		line := fmt.Sprintf("HTTP GET %s%s -> %d took=%s waited=%s bytes=%d%s", req.URL.Host, req.URL.Path, resp.StatusCode, time.Since(started)-waited, waited, len(b), how())
 		if resp.StatusCode >= 400 || blocked {
 			line += " blocked=" + fmt.Sprint(blocked) + " " + answerSummary(resp, b)
 		}
@@ -296,6 +318,7 @@ func (h *Req) SetRequestHeaders(req *http.Request) {
 	if server.Config.UserAgent != "" {
 		req.Header.Set("User-Agent", server.Config.UserAgent)
 	}
+	setVariantHeaders(req, h.isMedia)
 	if shouldSendConfiguredCookies(req.URL) {
 		if cookieHeader := NormalizeCookieString(server.Config.Cookies); cookieHeader != "" {
 			req.Header.Set("Cookie", cookieHeader)

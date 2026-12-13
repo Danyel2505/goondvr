@@ -3,6 +3,7 @@ package chaturbate
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -14,6 +15,21 @@ var secretish = regexp.MustCompile(`(?i)token|auth|csrf|session|cookie|password|
 // aboutAir are the fields that say whether the room is on the air and why not (the answer has
 // dozens more about the broadcaster, tips and apps that explain nothing here).
 var aboutAir = regexp.MustCompile(`(?i)status|hls|code|live|online|offline|private|show|block|ban|geo|country|region|users|viewers|away|hidden|password|age_verif|restrict|stream|edge`)
+
+// hlsBrief says where a video address points (the server and the names of its query, never the
+// values), for the log file: what the video server refuses may depend on it.
+func hlsBrief(hls string) string {
+	u, err := url.Parse(hls)
+	if err != nil || hls == "" {
+		return ""
+	}
+	keys := make([]string, 0, len(u.Query()))
+	for k := range u.Query() {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return fmt.Sprintf(" hls_host=%s hls_query=%v", u.Host, keys)
+}
 
 // roomLine is the line of the log file for an answer of the room API: short when the room is on
 // the air or plainly offline, with the explanation (roomDetail) for anything else.

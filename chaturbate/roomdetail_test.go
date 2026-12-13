@@ -114,3 +114,14 @@ func TestARoomAnswering403IsARefusalNotAPrivateShow(t *testing.T) {
 		t.Fatalf("detail = %q", d)
 	}
 }
+
+// The log says where the video address points, but never what its query holds.
+func TestTheLogSaysWhereTheVideoAddressPointsButNotItsQueryValues(t *testing.T) {
+	got := hlsBrief("https://edge9-aus.live.mmcdn.com/v1/edge/streams/origin.x.01/llhls.m3u8?token=SECRET&b=2")
+	if got != " hls_host=edge9-aus.live.mmcdn.com hls_query=[b token]" || strings.Contains(got, "SECRET") {
+		t.Fatalf("got %q", got)
+	}
+	if hlsBrief("") != "" {
+		t.Fatal("an empty address must say nothing")
+	}
+}
