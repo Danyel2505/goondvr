@@ -54,7 +54,7 @@ func NewReq() *Req {
 func NewMediaReq() *Req {
 	return &Req{
 		client: &http.Client{
-			Transport: CreateTransport(),
+			Transport: newMediaTransport(),
 		},
 		isMedia: true,
 	}
@@ -65,7 +65,7 @@ func NewMediaReq() *Req {
 func NewMediaReqWithReferer(referer string) *Req {
 	return &Req{
 		client: &http.Client{
-			Transport: CreateTransport(),
+			Transport: newMediaTransport(),
 		},
 		isMedia: true,
 		referer: referer,

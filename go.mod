@@ -1,6 +1,6 @@
 module github.com/HeapOfChaos/goondvr
 
-go 1.23.0
+go 1.24.0
 
 toolchain go1.24.1
 
@@ -9,11 +9,14 @@ require (
 	github.com/gin-gonic/gin v1.10.0
 	github.com/grafov/m3u8 v0.12.1
 	github.com/r3labs/sse/v2 v2.10.0
+	github.com/refraction-networking/utls v1.8.1
 	github.com/samber/lo v1.49.1
 	github.com/urfave/cli/v2 v2.27.6
+	golang.org/x/net v0.38.0
 )
 
 require (
+	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/bytedance/sonic v1.11.6 // indirect
 	github.com/bytedance/sonic/loader v0.1.1 // indirect
 	github.com/cloudwego/base64x v0.1.4 // indirect
@@ -26,6 +29,7 @@ require (
 	github.com/go-playground/validator/v10 v10.20.0 // indirect
 	github.com/goccy/go-json v0.10.2 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/klauspost/compress v1.17.4 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.7 // indirect
 	github.com/leodido/go-urn v1.4.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
@@ -38,7 +42,6 @@ require (
 	github.com/xrash/smetrics v0.0.0-20240521201337-686a1a2994c1 // indirect
 	golang.org/x/arch v0.8.0 // indirect
 	golang.org/x/crypto v0.36.0 // indirect
-	golang.org/x/net v0.38.0 // indirect
 	golang.org/x/sys v0.31.0 // indirect
 	golang.org/x/text v0.23.0 // indirect
 	google.golang.org/protobuf v1.34.1 // indirect

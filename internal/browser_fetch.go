@@ -904,7 +904,7 @@ func (c *cdpClient) Call(ctx context.Context, method string, params any) (json.R
 			continue
 		}
 		if resp.Error != nil {
-			return nil, fmt.Errorf(resp.Error.Message)
+			return nil, fmt.Errorf("%s", resp.Error.Message)
 		}
 		return resp.Result, nil
 	}
