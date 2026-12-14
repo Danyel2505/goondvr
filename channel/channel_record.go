@@ -95,7 +95,7 @@ func (ch *Channel) Monitor(runID uint64) {
 					explain += " [no cookies are set: the site sees an anonymous visitor, which can differ from your browser; Settings > Cookies]"
 				}
 			}
-			if refused || errors.Is(err, internal.ErrChannelOffline) || errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) {
+			if refused || errors.Is(err, internal.ErrChannelOffline) || errors.Is(err, internal.ErrPrivateStream) || errors.Is(err, internal.ErrHiddenStream) || errors.Is(err, internal.ErrChannelNotFound) {
 				firstAnswer = false
 			}
 			// The site said the channel is not broadcasting in public (a hidden or
@@ -124,7 +124,7 @@ func (ch *Channel) Monitor(runID uint64) {
 			if errors.Is(err, internal.ErrChannelOffline) {
 				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if video {
-				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show; the log file says what was tried, trying again in %d min(s)%s", server.Config.Interval, explain)
+				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show. Chaturbate's video servers refuse programs that are not a browser (other tools report the same); cookies, User-Agent and IPv4/IPv6 do not change it. The log file keeps the evidence. Trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if refused {
 				ch.Info("the site refused the request (HTTP 403), it is not a private show: try cookies and the browser's User-Agent (Settings > Cookies), trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
@@ -132,7 +132,7 @@ func (ch *Channel) Monitor(runID uint64) {
 			} else if errors.Is(err, internal.ErrHiddenStream) {
 				ch.Info("channel is hidden, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrChannelNotFound) {
-				ch.Info("channel not found on the site (deleted, banned or renamed?), looking again in %d min(s)", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute))
+				ch.Info("channel not found on the site (deleted, banned or renamed?), looking again in %d min(s)%s", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute), explain)
 			} else if errors.Is(err, internal.ErrCloudflareBlocked) {
 				ch.CFBlockCount++
 				cfThresh := server.Config.CFChannelThreshold
@@ -235,31 +235,9 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 
 	set := ch.Settings()
 	playlist, err := chaturbate.FetchPlaylist(ctx, streamInfo.HLSURL, set.Resolution, set.Framerate, streamInfo.CDNReferer, streamInfo.MouflonPDKey)
-	if err != nil && errors.Is(err, internal.ErrForbidden) && streamInfo.CDNReferer == "" {
-		// The site says it is on the air and its video server says 403: a private show would not have
-		// an address. Look again asking in other ways (internal.FindVariant) and keep the one that works.
-		if name, ok := internal.FindVariant(ctx, func(ctx context.Context) error {
-			req.CloseIdle() // the connections kept open may be of the other family
-			si, err := s.FetchStream(ctx, req, ch.Config.Username)
-			if err != nil {
-				return err
-			}
-			if si == nil {
-				return internal.ErrChannelOffline
-			}
-			pl, err := chaturbate.FetchPlaylist(ctx, si.HLSURL, set.Resolution, set.Framerate, si.CDNReferer, si.MouflonPDKey)
-			if err != nil {
-				return err
-			}
-			streamInfo, playlist = si, pl
-			return nil
-		}); ok {
-			ch.Info("the video server accepted the requests made with %s; they are made so from now on", name)
-			err = nil
-		}
-	}
 	if err != nil {
 		if errors.Is(err, internal.ErrForbidden) {
+			// The site says the channel is on the air and its video server says 403: a private show would not have an address.
 			return fmt.Errorf("get playlist: %w: %w", internal.ErrVideoRefused, err)
 		}
 		return fmt.Errorf("get playlist: %w", err)

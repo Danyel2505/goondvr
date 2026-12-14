@@ -1,8 +1,10 @@
 package internal
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 )
 
 var (
@@ -27,14 +29,35 @@ func ChannelNotFound(err error) error {
 	if errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("%w: %w", ErrChannelNotFound, err)
 	}
+	// A 403 whose JSON says the room is banned, deleted or closed to the viewer's region or gender is
+	// as final as a 404: the site is not refusing the request, and it does not pass in a minute.
+	var f forbidden
+	if errors.As(err, &f) {
+		var j struct {
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal([]byte(f.body), &j) == nil && goneRoom.MatchString(j.Detail) {
+			return WithDetail(fmt.Errorf("%w: %s", ErrChannelNotFound, j.Detail), j.Detail)
+		}
+	}
 	return err
+}
+
+var goneRoom = regexp.MustCompile(`(?i)banned|deleted|not available to your`)
+
+// head is the start of what the site answered, enough to read its reason.
+func head(b []byte) string {
+	if len(b) > 512 {
+		b = b[:512]
+	}
+	return string(b)
 }
 
 // forbidden is an HTTP 403. It has always been taken for a private show (and still matches
 // ErrPrivateStream, which is also what a 403 of a playlist or a segment means), but a room API
 // that answers 403 about a channel that is on the air is refusing the request, not hiding a show:
 // ErrForbidden tells the two apart.
-type forbidden struct{}
+type forbidden struct{ body string } // body: the start of what the site answered
 
 func (forbidden) Error() string        { return "forbidden (HTTP 403)" }
 func (forbidden) Is(target error) bool { return target == ErrForbidden || target == ErrPrivateStream }

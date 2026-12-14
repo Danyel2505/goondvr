@@ -1,11 +1,13 @@
 package internal
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 )
 
@@ -24,12 +26,31 @@ type rotator struct {
 	size int64
 }
 
+// Whatever the lines say, an address never goes to the file with its query (the address of a video
+// playlist holds a token) and a token of that kind (starts with "eyJ") never goes as it is.
+var (
+	urlQuery = regexp.MustCompile(`(https?://[^\s"'<>?]*)\?[^\s"'<>]*`)
+	jwtLike  = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{16,}[A-Za-z0-9._-]*`)
+)
+
+func scrub(p []byte) []byte {
+	if bytes.IndexByte(p, '?') >= 0 { // the usual line has none: no pattern is run for it
+		p = urlQuery.ReplaceAll(p, []byte("$1?[query removed]"))
+	}
+	if bytes.Contains(p, []byte("eyJ")) {
+		p = jwtLike.ReplaceAll(p, []byte("[token removed]"))
+	}
+	return p
+}
+
 func (r *rotator) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	n0 := len(p) // what the caller wrote, which is what it is told whatever is kept
 	if r.f == nil {
-		return len(p), nil // closed after an error: the console goes on
+		return n0, nil // closed after an error: the console goes on
 	}
+	p = scrub(p)
 	if r.size+int64(len(p)) > logMax {
 		r.f.Close()
 		os.Remove(r.path + ".2")
@@ -38,7 +59,7 @@ func (r *rotator) Write(p []byte) (int, error) {
 		f, err := os.OpenFile(r.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			r.f = nil
-			return len(p), nil
+			return n0, nil
 		}
 		r.f, r.size = f, 0
 	}
@@ -48,7 +69,7 @@ func (r *rotator) Write(p []byte) (int, error) {
 		r.f.Close()
 		r.f = nil
 	}
-	return len(p), nil
+	return n0, nil
 }
 
 var fileLog *log.Logger // lines for the file only; nil until StartLogFile

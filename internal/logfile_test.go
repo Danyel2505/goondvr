@@ -46,3 +46,34 @@ func TestWithoutAPathThereIsNoFile(t *testing.T) {
 	}
 	Diag("nothing happens") // must not panic
 }
+
+// Whatever a line says, the file gets no query of an address and no token as it is, and the
+// caller is told its whole line was written.
+func TestTheLogFileNeverKeepsAQueryOrAToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "goondvr.log")
+	oldOut := log.Writer()
+	defer func() { log.SetOutput(oldOut); fileLog = nil }()
+	if _, err := StartLogFile(path); err != nil {
+		t.Fatal(err)
+	}
+	const jwt = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBB"
+	log.Printf(`client do: Get "https://edge1-aus.live.mmcdn.com/v1/llhls.m3u8?token=%s&a=1": dial tcp: refused`, jwt)
+	log.Printf("a bare token %s and a question? yes", jwt)
+	Diag("see http://x.test/p?k=SECRET2 and go on")
+	b, _ := os.ReadFile(path)
+	s := string(b)
+	for _, bad := range []string{"eyJ", "token=", "SECRET2", "a=1"} {
+		if strings.Contains(s, bad) {
+			t.Fatalf("%q kept: %s", bad, s)
+		}
+	}
+	for _, want := range []string{"edge1-aus.live.mmcdn.com/v1/llhls.m3u8?[query removed]", `": dial tcp: refused`, "[token removed] and a question? yes", "http://x.test/p?[query removed] and go on"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("%q missing: %s", want, s)
+		}
+	}
+	var r rotator // the caller is told what it wrote, not what is kept
+	if n, _ := r.Write([]byte("abc ?x")); n != 6 {
+		t.Fatalf("n = %d", n)
+	}
+}

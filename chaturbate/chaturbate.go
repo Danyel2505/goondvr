@@ -133,6 +133,7 @@ func FetchStream(ctx context.Context, client *internal.Req, username string) (*S
 	apiURL := fmt.Sprintf("%sapi/chatvideocontext/%s/", server.Config.Domain, username)
 	body, err := fetchRoom(ctx, client, apiURL, false)
 	if err != nil {
+		err = internal.ChannelNotFound(err) // a banned or deleted room is answered with a 403: it is not a refusal to try again with a browser
 		if errors.Is(err, internal.ErrCloudflareBlocked) || errors.Is(err, internal.ErrForbidden) {
 			if body, berr := internal.BrowserAPIGet(ctx, server.Config.Domain, apiURL); berr == nil {
 				if stream, perr := parseAPIStream(username, body); perr == nil ||
@@ -154,7 +155,7 @@ func FetchStream(ctx context.Context, client *internal.Req, username string) (*S
 			}
 			return nil, fmt.Errorf("failed to get stream info: %w (browser fallback failed)", err)
 		}
-		return nil, fmt.Errorf("failed to get stream info: %w", internal.ChannelNotFound(err))
+		return nil, fmt.Errorf("failed to get stream info: %w", err)
 	}
 
 	return parseAPIStream(username, body)

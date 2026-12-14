@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -81,7 +82,6 @@ func CreateTransport() *http.Transport {
 	newTransport.TLSClientConfig = &tls.Config{
 		InsecureSkipVerify: true,
 	}
-	newTransport.DialContext = dialContext() // like the default one, but a variant can ask for one family of addresses
 	return newTransport
 }
 
@@ -105,10 +105,6 @@ func (h *Req) GetSegmentBytes(ctx context.Context, url string) ([]byte, error) {
 	return h.get(ctx, url, true)
 }
 
-// CloseIdle drops the connections kept open for later requests, so that the next ones are made
-// anew (after a variant asks for another family of addresses).
-func (h *Req) CloseIdle() { h.client.CloseIdleConnections() }
-
 func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) {
 	started := time.Now()
 	req, cancel, err := h.CreateRequest(ctx, url)
@@ -128,16 +124,14 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 	how := func() string { // how the request was made, for the log file
 		s, _ := remote.Load().(string)
-		if v := VariantName(req.Context()); v != "" {
-			return fmt.Sprintf(" via=%s variant=%q", s, v)
-		}
 		return " via=" + s
 	}
 
 	resp, err := h.client.Do(req)
 	if err != nil {
+		withoutQuery(err)
 		if logged {
-			Diag("HTTP GET %s%s -> error after %s (waited %s): %s%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, strings.ReplaceAll(err.Error(), req.URL.String(), req.URL.Host+req.URL.Path), how())
+			Diag("HTTP GET %s%s -> error after %s (waited %s): %s%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, err, how())
 		}
 		return nil, fmt.Errorf("client do: %w", err)
 	}
@@ -195,10 +189,23 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	if resp.StatusCode == http.StatusForbidden {
 		// The site said "forbidden": it still matches ErrPrivateStream, but carries what it answered
 		// because it is not necessarily a private show (the site also says it to what it rejects).
-		return fail(WithDetail(forbidden{}, fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
+		return fail(WithDetail(forbidden{body: head(b)}, fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
 	}
 
 	return b, err
+}
+
+// withoutQuery takes the query off the address that a failed request carries in its error (the
+// address of a video playlist holds a token), because the error ends up in the console and in the
+// log file. The error is changed in place.
+func withoutQuery(err error) {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if u, perr := url.Parse(ue.URL); perr == nil {
+			u.RawQuery, u.Fragment = "", ""
+			ue.URL = u.String()
+		}
+	}
 }
 
 // RedirectLocation asks for url without following redirects and returns where the answer points
@@ -214,6 +221,7 @@ func (h *Req) RedirectLocation(ctx context.Context, url string) (string, error) 
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := c.Do(req)
 	if err != nil {
+		withoutQuery(err)
 		return "", fmt.Errorf("client do: %w", err)
 	}
 	resp.Body.Close()
@@ -261,6 +269,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 
 	resp, err := h.client.Do(req)
 	if err != nil {
+		withoutQuery(err)
 		return "", fmt.Errorf("client do: %w", err)
 	}
 	defer resp.Body.Close()
@@ -285,7 +294,7 @@ func (h *Req) DoRequest(req *http.Request) (string, error) {
 	}
 
 	if resp.StatusCode == http.StatusForbidden {
-		return "", forbidden{}
+		return "", forbidden{body: head(b)}
 	}
 
 	return string(b), nil
@@ -318,7 +327,6 @@ func (h *Req) SetRequestHeaders(req *http.Request) {
 	if server.Config.UserAgent != "" {
 		req.Header.Set("User-Agent", server.Config.UserAgent)
 	}
-	setVariantHeaders(req, h.isMedia)
 	if shouldSendConfiguredCookies(req.URL) {
 		if cookieHeader := NormalizeCookieString(server.Config.Cookies); cookieHeader != "" {
 			req.Header.Set("Cookie", cookieHeader)

@@ -125,3 +125,29 @@ func TestTheLogSaysWhereTheVideoAddressPointsButNotItsQueryValues(t *testing.T) 
 		t.Fatal("an empty address must say nothing")
 	}
 }
+
+// A banned, deleted or region-closed room is a channel that is not there: not a refusal to be
+// tried again with a browser, and not a private show.
+func TestABannedRoomIsNotFoundNotARefusal(t *testing.T) {
+	for _, detail := range []string{"This room has been banned.", "Room is deleted", "This room is not available to your region or gender."} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"status":403,"detail":"` + detail + `","code":"access-denied"}`))
+		}))
+		old := server.Config
+		server.Config = &entity.Config{Domain: srv.URL + "/"}
+		_, err := FetchStream(context.Background(), internal.NewReq(), "gone_"+strings.ReplaceAll(detail[:6], " ", "_"))
+		_, perr := (&Chaturbate{}).FetchAvailability(context.Background(), internal.NewReq(), "probe_"+strings.ReplaceAll(detail[:6], " ", "_")) // a probe says the same
+		server.Config = old
+		srv.Close()
+		if !errors.Is(perr, internal.ErrChannelNotFound) || errors.Is(perr, internal.ErrForbidden) {
+			t.Fatalf("%s: probe err = %v", detail, perr)
+		}
+		if !errors.Is(err, internal.ErrChannelNotFound) || errors.Is(err, internal.ErrForbidden) || errors.Is(err, internal.ErrPrivateStream) {
+			t.Fatalf("%s: err = %v", detail, err)
+		}
+		if internal.Detail(err) != detail {
+			t.Fatalf("%s: detail = %q", detail, internal.Detail(err))
+		}
+	}
+}

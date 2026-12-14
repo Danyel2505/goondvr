@@ -189,3 +189,59 @@ func TestA403IsForbiddenAndStillMatchesPrivate(t *testing.T) {
 		t.Fatal("a real private show is not forbidden")
 	}
 }
+
+// A room that is banned, deleted or closed to the viewer's region says it with a 403 and a JSON
+// reason: that is "there is no such channel for you", not a refusal to try again. The video server's
+// "w3: Forbidden" and the page of a challenge are still refusals.
+func TestABanned403IsNotFoundAndAnOtherOneStaysARefusal(t *testing.T) {
+	useConfig(t)
+	for _, c := range []struct {
+		body string
+		gone bool
+	}{
+		{`{"status":403,"detail":"This room has been banned.","code":"access-denied"}`, true},
+		{`{"status":403,"detail":"Room is deleted","code":"access-denied"}`, true},
+		{`{"status":403,"detail":"This room is not available to your region or gender.","code":"access-denied"}`, true},
+		{`w3: Forbidden`, false},
+		{`{"status":403,"detail":"something else","code":"access-denied"}`, false},
+		{`error code: 1020`, false},
+	} {
+		srv := serve(t, 403, "application/json", []byte(c.body))
+		_, err := NewReq().GetBytes(context.Background(), srv.URL+"/api/chatvideocontext/x/")
+		got := ChannelNotFound(err)
+		if c.gone {
+			if !errors.Is(got, ErrChannelNotFound) || errors.Is(got, ErrForbidden) || errors.Is(got, ErrPrivateStream) || errors.Is(got, ErrNotFound) {
+				t.Fatalf("%s: err = %v", c.body, got)
+			}
+			if d := Detail(got); d == "" || !strings.Contains(c.body, d) {
+				t.Fatalf("%s: detail = %q", c.body, d)
+			}
+		} else if !errors.Is(got, ErrForbidden) || errors.Is(got, ErrChannelNotFound) {
+			t.Fatalf("%s: err = %v", c.body, got)
+		}
+	}
+}
+
+// The address of a request that fails carries a token; the error that reaches the console and the
+// log file must not.
+func TestAFailedRequestDoesNotShowTheQueryOfItsAddress(t *testing.T) {
+	useConfig(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := srv.URL
+	srv.Close() // nothing listens any more: the connection fails
+	for _, get := range []func(*Req) error{
+		func(r *Req) error {
+			_, err := r.GetBytes(context.Background(), addr+"/v1/llhls.m3u8?token=SECRET&x=1")
+			return err
+		},
+		func(r *Req) error {
+			_, err := r.RedirectLocation(context.Background(), addr+"/v1/a?token=SECRET")
+			return err
+		},
+	} {
+		err := get(NewMediaReq())
+		if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "/v1/") {
+			t.Fatalf("err = %v", err)
+		}
+	}
+}
