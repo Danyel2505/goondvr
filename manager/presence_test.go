@@ -389,3 +389,76 @@ func TestChannelsShownOnTheAirAreProbedBeforeTheRest(t *testing.T) {
 		t.Fatal("the mark of a channel that stopped is still there")
 	}
 }
+
+// The regression of the log with 66 channels set to record by themselves: the line lets through so few
+// requests that the armed channels (always due again by the time the round ends) took every slot, and
+// the other 285 channels were never asked about, so the counter stuck at 66. Both groups must be served.
+func TestNothingStarvesWhenTheArmedAreMoreThanARoundCanAskAbout(t *testing.T) {
+	const armedN, restN, rounds = 66, 285, 400
+	lastArmed, lastRest := make([]int64, armedN), make([]int64, restN)
+	servedArmed, servedRest := make([]int, armedN), make([]int, restN)
+	var credit [2]int
+	for r := int64(1); r <= rounds; r++ {
+		var l probeLists
+		for i := range lastArmed { // due again at once: their cycle is shorter than a round
+			l.add(probeCand{key: lastArmed[i]*1000 + int64(i), class: 0})
+		}
+		for i := range lastRest {
+			l.add(probeCand{key: lastRest[i]*1000 + int64(i), class: 2})
+		}
+		for _, c := range chooseProbes(&l, 3, &credit) {
+			id := int(c.key % 1000)
+			if c.class == 0 {
+				lastArmed[id], servedArmed[id] = r, servedArmed[id]+1
+			} else {
+				lastRest[id], servedRest[id] = r, servedRest[id]+1
+			}
+		}
+	}
+	for i, n := range servedRest {
+		if n == 0 {
+			t.Fatalf("channel %d of the others was never asked about in %d rounds", i, rounds)
+		}
+	}
+	total := func(s []int) (n int) {
+		for _, v := range s {
+			n += v
+		}
+		return
+	}
+	a, o := total(servedArmed), total(servedRest)
+	if a < o*9/10 || a > o*11/10 {
+		t.Fatalf("armed %d, others %d: the shares are 1 to 1", a, o)
+	}
+}
+
+// What goes first in a round: a confirmation, one channel shown on the air, then those never asked
+// about (the armed ones first), and only then the shared slots.
+func TestARoundFillsItsSlotsInOrder(t *testing.T) {
+	var l probeLists
+	l.add(probeCand{key: 5, class: 2})
+	l.add(probeCand{key: 1, class: 2, first: true})
+	l.add(probeCand{key: 0, class: 0, first: true})
+	l.add(probeCand{key: 7, class: 1})
+	l.add(probeCand{key: 6, class: 1})
+	l.add(probeCand{key: -1, class: 0, confirming: true})
+	l.add(probeCand{key: 9, class: 0})
+	var credit [2]int
+	got := chooseProbes(&l, 4, &credit)
+	want := []int64{-1, 6, 0, 1} // confirm, the oldest live one, the armed never asked, the other never asked
+	if len(got) != len(want) {
+		t.Fatalf("%d chosen", len(got))
+	}
+	for i, c := range got {
+		if c.key != want[i] {
+			t.Fatalf("slot %d: key %d, want %d (all: %+v)", i, c.key, want[i], got)
+		}
+	}
+	// with nothing else due, the live ones left and the shared ones fill a bigger round
+	l = probeLists{}
+	l.add(probeCand{key: 7, class: 1})
+	l.add(probeCand{key: 6, class: 1})
+	if got := chooseProbes(&l, 3, &credit); len(got) != 2 {
+		t.Fatalf("with only two live ones due, %d were chosen", len(got))
+	}
+}

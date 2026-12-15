@@ -80,6 +80,7 @@ type presenceEngine struct {
 	probing    bool          // some site is being served by the per-channel method
 	kick       chan struct{} // wakes the loop up (a channel was added, settings were saved)
 	seenSaved  time.Time     // last time the list was written only because an on-air mark moved (the "last seen" date)
+	credit     [2]int        // how much each of the two shares (armed, the rest) is owed by chooseProbes; only probeRound touches it
 }
 
 // kickPresence makes the engine look at the channels right away.
@@ -299,16 +300,97 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 // "last seen" dates moved. (A variable only so that tests can change it.)
 var seenSaveEvery = 30 * time.Minute
 
+// probeShareArmed and probeShareRest split the requests of the per-channel method, once the first look at
+// every channel is done, between the channels set to record by themselves and all the others. (Equal
+// shares: the 66 armed channels of a 351-channel list are then asked about about 4 times as often each.)
+var probeShareArmed, probeShareRest = 1, 1
+
+type probeCand struct {
+	ch         *channel.Channel
+	key        int64 // when it is due: the oldest first (within its list)
+	class      int   // 0: set to record by itself; 1: shown as on the air; 2: the rest
+	first      bool  // never probed
+	confirming bool  // the list stopped reporting it: ask before believing it
+}
+
+// probeLists holds the channels that are due, by kind, each list ordered by whoever has waited longest.
+type probeLists struct {
+	confirm, live, first, armed, rest []probeCand
+}
+
+func (l *probeLists) add(c probeCand) {
+	switch {
+	case c.confirming:
+		l.confirm = append(l.confirm, c)
+	case c.class == 1:
+		l.live = append(l.live, c)
+	case c.first:
+		l.first = append(l.first, c)
+	case c.class == 0:
+		l.armed = append(l.armed, c)
+	default:
+		l.rest = append(l.rest, c)
+	}
+}
+
+func (l *probeLists) empty() bool {
+	return len(l.confirm)+len(l.live)+len(l.first)+len(l.armed)+len(l.rest) == 0
+}
+
+// chooseProbes fills the slots of a round. A channel the list stopped reporting is confirmed first. One
+// slot goes to a channel shown as on the air that is due (they are few, and when one stops the card has
+// to say so). Channels never asked about come next, the armed ones before the others, so that every card
+// gets its first answer soon after a start. Once everything has been asked about once, the remaining
+// slots are shared between the armed channels and the others in the proportion of probeShareArmed to
+// probeShareRest (a share nobody is waiting for goes to the other), so neither can starve the other.
+func chooseProbes(l *probeLists, slots int, credit *[2]int) []probeCand {
+	for _, list := range []*[]probeCand{&l.confirm, &l.live, &l.first, &l.armed, &l.rest} {
+		sort.SliceStable(*list, func(i, j int) bool { return (*list)[i].key < (*list)[j].key })
+	}
+	var out []probeCand
+	take := func(list *[]probeCand) {
+		out = append(out, (*list)[0])
+		*list = (*list)[1:]
+	}
+	for len(l.confirm) > 0 && len(out) < slots {
+		take(&l.confirm)
+	}
+	if len(l.live) > 0 && len(out) < slots {
+		take(&l.live)
+	}
+	for len(l.first) > 0 && len(out) < slots {
+		take(&l.first)
+	}
+	for len(out) < slots && len(l.armed)+len(l.rest) > 0 {
+		switch {
+		case len(l.rest) == 0:
+			take(&l.armed)
+		case len(l.armed) == 0:
+			take(&l.rest)
+		default:
+			credit[0] += probeShareArmed
+			credit[1] += probeShareRest
+			if credit[0] >= credit[1] {
+				credit[0] -= probeShareArmed + probeShareRest
+				take(&l.armed)
+			} else {
+				credit[1] -= probeShareArmed + probeShareRest
+				take(&l.rest)
+			}
+		}
+	}
+	// the rest of the live ones fill what is left when nothing else was due
+	for len(l.live) > 0 && len(out) < slots {
+		take(&l.live)
+	}
+	return out
+}
+
 // probeRound runs the per-channel method for one small batch of channels and
 // returns how long to wait before the next batch (0 = nothing was due).
 func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.Duration {
 	e := &m.presence
-	type cand struct {
-		ch    *channel.Channel
-		key   int64 // when it is due: the oldest first (within its class)
-		class int   // 0: set to record by itself; 1: shown as on the air; 2: the rest. A lower class always goes first
-	}
-	var due []cand
+	var lists probeLists
 	armedN, liveN, idleN := 0, 0, 0
 	firstRound := false
 	now := time.Now().UnixNano()
@@ -332,12 +414,11 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 		if !needProbe[ch.Config.Site] && !confirming {
 			return true
 		}
-		// The channels that will start recording when they go on air are the ones that matter: they
-		// are probed first and every cycle. Next come those shown as on the air: when they stop, the
-		// card has to say so (and without this a channel is re-asked about as rarely as one that has not
-		// been on the air for weeks: the line to the site only lets through about 15 requests a minute,
-		// so a round over hundreds of channels takes half an hour). The others (only shown, never
-		// recorded) are probed a few times less often, and not at all while the line is long (see internal.Low).
+		// The channels that will start recording when they go on air matter most, and next those shown as
+		// on the air (when they stop, the card has to say so). But the line to the site only lets through
+		// about 15 requests a minute, so a cycle over hundreds of channels takes far longer than the
+		// cycle itself: nothing may go first for good or the rest would never be asked about (see
+		// chooseProbes for how the requests are shared).
 		armed := ch.AutoActive()
 		class := 2
 		cycle := int64(probeCycle)
@@ -369,7 +450,7 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 			if confirming {
 				class = 0
 			}
-			due = append(due, cand{ch, key, class})
+			lists.add(probeCand{ch, key, class, last == 0, confirming})
 		}
 		return true
 	})
@@ -380,29 +461,22 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 		}
 		e.mu.Unlock()
 	}
-	if len(due) == 0 {
+	if lists.empty() {
 		return 0
 	}
-	sort.Slice(due, func(i, j int) bool {
-		if due[i].class != due[j].class {
-			return due[i].class < due[j].class
-		}
-		return due[i].key < due[j].key
-	})
-	if len(due) > probeWorkers {
-		due = due[:probeWorkers]
-	}
+	due := chooseProbes(&lists, probeWorkers, &e.credit)
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	blocked := false
-	armedDue := 0
-	liveDue := 0
+	armedDue, liveDue, firstDue := 0, 0, 0
 	for _, c := range due {
-		switch c.class {
-		case 0:
+		switch {
+		case c.first:
+			firstDue++
+		case c.class == 0:
 			armedDue++
-		case 1:
+		case c.class == 1:
 			liveDue++
 		}
 		wg.Add(1)
@@ -435,7 +509,7 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 
 	n := armedN + (liveN*int(probeCycle)+int(probeLiveCycle)-1)/int(probeLiveCycle) + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
 	wait := probeSpacing(n, len(due), firstRound)
-	internal.Diag("PROBE round: %d channels probed (%d set to record by themselves, %d shown on the air), the next in %s", len(due), armedDue, liveDue, wait)
+	internal.Diag("PROBE round: %d channels probed (%d for the first time, %d set to record by themselves, %d shown on the air), the next in %s", len(due), firstDue, armedDue, liveDue, wait)
 	e.mu.Lock()
 	if blocked {
 		if e.probeBlock == 0 {
