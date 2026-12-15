@@ -781,6 +781,19 @@
                             </div>
                         </div>
                         <!-- / Stream Online Toggle -->
+
+                        <!-- CPU cores -->
+                        <div class="ts-control is-wide has-top-spaced-large">
+                            <div class="label">{{ t $.Lang "CPU" }}</div>
+                            <div class="content is-padded">
+                                <label class="ts-switch">
+                                    <input type="checkbox" name="spare_cores" value="true" {{ if .Config.SpareCores }}checked{{ end }} />
+                                    {{ t $.Lang "Use only the less busy cores of the CPU" }}
+                                </label>
+                                <div class="ts-text is-description has-top-spaced">{{ t $.Lang "The program stays on the less busy half of the cores (never fewer than 2), looks again every 5 minutes, and the long ffmpeg jobs run with a lower priority. Windows only; it needs 4 or more cores." }}</div>
+                            </div>
+                        </div>
+                        <!-- / CPU cores -->
                         </div>
                         <!-- Phone app (Android): no field has a name, so nothing here is sent with the Save button -->
                         <div class="settings-pane" role="tabpanel" id="sp-mobile" data-pane="mobile" hidden>

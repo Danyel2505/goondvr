@@ -367,6 +367,7 @@ type UpdateConfigRequest struct {
 	CFGlobalThreshold   int    `form:"cf_global_threshold"`
 	NotifyCooldownHours int    `form:"notify_cooldown_hours"`
 	NotifyStreamOnline  bool   `form:"notify_stream_online"`
+	SpareCores          bool   `form:"spare_cores"`
 
 	// Detection of the channels on the air
 	PresenceCampaign string `form:"presence_campaign"`
@@ -457,6 +458,8 @@ func UpdateConfig(c *gin.Context) {
 	server.Config.CFGlobalThreshold = req.CFGlobalThreshold
 	server.Config.NotifyCooldownHours = req.NotifyCooldownHours
 	server.Config.NotifyStreamOnline = req.NotifyStreamOnline
+	server.Config.SpareCores = req.SpareCores
+	internal.UseSpareCores(req.SpareCores)
 
 	server.Config.PresenceCampaign = strings.TrimSpace(req.PresenceCampaign)
 	server.Config.PresenceListURL = strings.TrimSpace(req.PresenceListURL)

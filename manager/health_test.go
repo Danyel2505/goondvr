@@ -25,7 +25,7 @@ func TestAStallShowsOnlyWhenTheProgramDidNotRun(t *testing.T) {
 func TestTheHealthLineCountsTheChannelsAndTheBrowsers(t *testing.T) {
 	m, _, _ := presenceRig(t, "camp", "alice", "bob", "carol")
 	line := m.healthLine()
-	for _, want := range []string{"HEALTH channels=3 ", "recording=0", "shown-on-air=0", "browsers=0", "goroutines=", "heap=", "last answered about channels never"} {
+	for _, want := range []string{"HEALTH channels=3 ", "recording=0", "shown-on-air=0", "browsers=0", "goroutines=", "heap=", "cpu=", "(cores: all)", "last answered about channels never"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("missing %q in %q", want, line)
 		}

@@ -30,7 +30,7 @@ const logo = `
 // appVersion is <upstream release>-nolag<build> (community <version of the fork's Release>): the
 // first two say which program and which build of this fork it is, the last one is the tag
 // community-v<version> that the build is published under.
-const appVersion = "4.0.1-nolag27 (community 0.27.0)"
+const appVersion = "4.0.1-nolag28 (community 0.28.0)"
 
 func main() {
 	app := &cli.App{
@@ -260,6 +260,7 @@ func start(c *cli.Context) error {
 		return internal.RunBrowserHelper(c.String("browser-helper-bind"))
 	}
 	internal.PaceFile = "./conf/pace.json"
+	internal.UseSpareCores(server.Config.SpareCores)
 	server.Manager, err = manager.New()
 	if err != nil {
 		return fmt.Errorf("new manager: %w", err)

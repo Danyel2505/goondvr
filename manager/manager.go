@@ -123,6 +123,7 @@ type settings struct {
 	CFGlobalThreshold   int    `json:"cf_global_threshold,omitempty"`
 	NotifyCooldownHours int    `json:"notify_cooldown_hours,omitempty"`
 	NotifyStreamOnline  bool   `json:"notify_stream_online,omitempty"`
+	SpareCores          bool   `json:"spare_cores,omitempty"`
 	StripchatPDKey      string `json:"stripchat_pdkey,omitempty"`
 
 	// Detection of the channels on the air (see presence.go).
@@ -221,6 +222,7 @@ func SaveSettings() error {
 		CFGlobalThreshold:   server.Config.CFGlobalThreshold,
 		NotifyCooldownHours: server.Config.NotifyCooldownHours,
 		NotifyStreamOnline:  server.Config.NotifyStreamOnline,
+		SpareCores:          server.Config.SpareCores,
 		StripchatPDKey:      server.Config.StripchatPDKey,
 		PresenceCampaign:    server.Config.PresenceCampaign,
 		PresenceListURL:     server.Config.PresenceListURL,
@@ -305,6 +307,7 @@ func LoadSettings() error {
 	server.Config.FFmpegPreset = s.FFmpegPreset
 	server.Config.DiscordWebhookURL = s.DiscordWebhookURL
 	server.Config.NotifyStreamOnline = s.NotifyStreamOnline
+	server.Config.SpareCores = s.SpareCores
 
 	server.Config.DiskWarningPercent = s.DiskWarningPercent
 	if server.Config.DiskWarningPercent <= 0 {

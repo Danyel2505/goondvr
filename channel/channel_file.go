@@ -17,6 +17,7 @@ import (
 
 	"github.com/HeapOfChaos/goondvr/chaturbate"
 	"github.com/HeapOfChaos/goondvr/detect"
+	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/server"
 )
 
@@ -478,6 +479,7 @@ func (ch *Channel) runFFmpegFinalizer(filename string) (string, error) {
 
 	ch.Info("running ffmpeg %s for `%s`", server.Config.FinalizeMode, filepath.Base(filename))
 	cmd := exec.CommandContext(shutdownCtx, "ffmpeg", args...)
+	internal.LowPriority(cmd)
 	outputBytes, err := cmd.CombinedOutput()
 	if err != nil {
 		_ = os.Remove(tempOutput)

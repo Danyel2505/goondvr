@@ -65,6 +65,6 @@ func (m *Manager) healthLine() string {
 		answered = time.Since(m.presence.lastAnswer).Round(time.Second).String() + " ago"
 	}
 	m.presence.mu.Unlock()
-	return fmt.Sprintf("HEALTH channels=%d recording=%d shown-on-air=%d browsers=%d goroutines=%d heap=%dMiB; the site last answered about channels %s; %s",
-		total, recording, onAir, m.hub.count(), runtime.NumGoroutine(), ms.HeapAlloc>>20, answered, internal.PaceSummary("chaturbate.com"))
+	return fmt.Sprintf("HEALTH channels=%d recording=%d shown-on-air=%d browsers=%d goroutines=%d heap=%dMiB %s (%s); the site last answered about channels %s; %s",
+		total, recording, onAir, m.hub.count(), runtime.NumGoroutine(), ms.HeapAlloc>>20, internal.OwnLoad(), internal.CoresSummary(), answered, internal.PaceSummary("chaturbate.com"))
 }
