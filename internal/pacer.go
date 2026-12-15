@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,7 +23,8 @@ import (
 // but never below a floor a little above the gap that was blocked, so it settles at the pace
 // the site puts up with instead of trying the blocked one again every few seconds; the floor
 // then falls by a tenth for every paceForget without a block, to find out slowly whether the
-// site has relaxed. The starting gap is cautious (4 requests a second at most) because the
+// site has relaxed. Each time a floor that has fallen is blocked again, that wait doubles (up to
+// paceForgetMax): a site that keeps blocking the same pace is not asked about it every half hour. The starting gap is cautious (4 requests a second at most) because the
 // first block is the one that costs: a channel waits for its retry and the site gets stricter.
 // A request that is urgent (a channel that has just been added, the lists of the presence
 // engine) does not wait in the line, but it still takes a slot. One that is optional (the
@@ -31,13 +33,14 @@ import (
 //
 // (Variables only so that tests can shorten them.)
 var (
-	paceBase    = 250 * time.Millisecond // normal gap between two page requests to the same host
-	paceMax     = 4 * time.Second
-	paceStep    = 5 * time.Second  // the gap doubles at most this often
-	paceEase    = 30 * time.Second // and shrinks by a fifth after this long without a block
-	paceForget  = 10 * time.Minute // the floor falls by a tenth after this long without a block
-	paceLog     = time.Minute      // the log tells about blocks at most this often
-	paceLowLine = 4                // optional requests are refused when this many requests (gaps) are already waiting
+	paceBase      = 250 * time.Millisecond // normal gap between two page requests to the same host
+	paceMax       = 4 * time.Second
+	paceStep      = 5 * time.Second  // the gap doubles at most this often
+	paceEase      = 30 * time.Second // and shrinks by a fifth after this long without a block
+	paceForget    = 10 * time.Minute // the floor falls by a tenth after this long without a block
+	paceForgetMax = 4 * time.Hour    // ... which becomes this long at most, after floors that fell were blocked again
+	paceLog       = time.Minute      // the log tells about blocks at most this often
+	paceLowLine   = 4                // optional requests are refused when this many requests (gaps) are already waiting
 )
 
 // ErrBusy is what an optional request (see Low) gets when the line to the site is long.
@@ -124,6 +127,8 @@ type pacer struct {
 	last      time.Time // when the last request went out
 	gap       time.Duration
 	floor     time.Duration // the gap does not shrink below this while the last block is recent
+	peak      time.Duration // the highest floor there has been
+	forget    time.Duration // how long without a block before the floor falls a tenth (0 = paceForget)
 	floorAt   time.Time     // since when the floor stands (it falls by a tenth every paceForget)
 	lastBlock time.Time     // last time a block came back
 	lastStep  time.Time     // last time the gap changed
@@ -177,6 +182,7 @@ func pacerFor(host string) *pacer {
 			n.floor = paceMax
 		}
 		n.gap, n.floorAt, n.lastBlock, n.lastStep = n.floor, at, at, at
+		n.peak = n.floor
 	}
 	p, _ := pacers.LoadOrStore(host, n)
 	return p.(*pacer)
@@ -185,9 +191,13 @@ func pacerFor(host string) *pacer {
 // easeLocked shrinks the gap by a fifth for every paceEase that has gone by without a block,
 // down to the floor, and the floor by a tenth for every paceForget.
 func (p *pacer) easeLocked(now time.Time) {
-	for p.floor > paceBase && now.Sub(p.floorAt) >= paceForget {
+	hold := paceForget
+	if p.forget > hold {
+		hold = p.forget
+	}
+	for p.floor > paceBase && now.Sub(p.floorAt) >= hold {
 		p.floor = max(p.floor*9/10, paceBase)
-		p.floorAt = p.floorAt.Add(paceForget)
+		p.floorAt = p.floorAt.Add(hold)
 	}
 	for p.gap > max(p.floor, paceBase) && now.Sub(p.lastBlock) >= paceEase && now.Sub(p.lastStep) >= paceEase {
 		p.gap = max(p.gap*4/5, p.floor, paceBase)
@@ -251,6 +261,12 @@ func (p *pacer) blocked(host string) {
 	now := time.Now()
 	p.lastBlock = now
 	p.floorAt = now
+	if p.floor > 0 && p.floor < p.peak { // the floor had fallen and this pace is blocked again: do not try it so soon next time
+		p.forget = max(p.forget, paceForget) * 2
+		if p.forget > paceForgetMax {
+			p.forget = paceForgetMax
+		}
+	}
 	if p.gap >= paceMax || now.Sub(p.lastStep) < paceStep {
 		return
 	}
@@ -262,6 +278,9 @@ func (p *pacer) blocked(host string) {
 	if above > p.floor {
 		p.floor = above
 		go remember(host, above, now)
+	}
+	if p.floor > p.peak {
+		p.peak = p.floor
 	}
 	before := p.gap
 	p.gap *= 2
@@ -278,6 +297,26 @@ func (p *pacer) blocked(host string) {
 		log.Printf("WARN  %s: Cloudflare blocked a request after %d requests in the last 10 s and %d in the last minute (%s of requests waiting); page requests slowed from one every %s to one every %s, and will not go faster than one every %s for a while",
 			host, p.sinceLocked(now, 10*time.Second), p.sinceLocked(now, time.Minute), backlog, before, p.gap, p.floor)
 	}
+}
+
+// PaceSummary says how the line to a host is doing, for the log file: the gap and the floor, how
+// long the requests already waiting will take, and how many went out in the last minute and the
+// last five.
+func PaceSummary(host string) string {
+	p, ok := pacers.Load(host)
+	if !ok {
+		return "no page requests yet"
+	}
+	pc := p.(*pacer)
+	pc.mu.Lock()
+	defer pc.mu.Unlock()
+	now := time.Now()
+	backlog := pc.next.Sub(now).Round(time.Second)
+	if backlog < 0 {
+		backlog = 0
+	}
+	return fmt.Sprintf("line to %s: one request every %s (floor %s, waits %s of requests), %d requests in the last minute, %d in the last 5",
+		host, pc.gap, pc.floor, backlog, pc.sinceLocked(now, time.Minute), pc.sinceLocked(now, 5*time.Minute))
 }
 
 // paceWait makes a page request wait for its turn. Media requests (segments and playlists

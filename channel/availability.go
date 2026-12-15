@@ -47,6 +47,10 @@ func (ch *Channel) IsAvailable() bool {
 // of the channels that are really there (a renamed one is found by the rename check instead).
 const notFoundProbeExtra = 4 * time.Minute
 
+// passwordProbeExtra is the same for a room that needs a password: it hardly ever changes, and the
+// probe only takes the place of channels that may be on the air.
+const passwordProbeExtra = 8 * time.Minute
+
 // ProbeCandidate reports whether the channel should be probed (it is paused and
 // not recording) and when it was probed last (unix nanoseconds, 0 = never). For a channel the
 // site does not know that moment is pushed forward, so that it comes up less often.
@@ -56,10 +60,13 @@ func (ch *Channel) ProbeCandidate() (eligible bool, last int64) {
 	}
 	last = ch.lastProbe.Load()
 	ch.stateMu.RLock()
-	unknown := ch.check == checkNotFound
+	unknown, locked := ch.check == checkNotFound, ch.check == checkPassword
 	ch.stateMu.RUnlock()
 	if unknown && last != 0 {
 		last += int64(notFoundProbeExtra)
+	}
+	if locked && last != 0 {
+		last += int64(passwordProbeExtra)
 	}
 	return true, last
 }
@@ -92,8 +99,13 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 	changed := ch.Available != av.Live
 	ch.Available = av.Live
 	look := checkOffline
-	if av.Live {
+	switch {
+	case av.Live:
 		look = checkLive
+	case av.Status == "password":
+		look = checkPassword
+	case av.Status == "private", av.Status == "hidden":
+		look = checkPrivate
 	}
 	checkChanged := ch.setCheckLocked(look)
 	if changed {

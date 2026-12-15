@@ -103,7 +103,8 @@ func (ch *Channel) Monitor(runID uint64) {
 			// Cancellation (pause) and transient errors say nothing about it.
 			if !refused && (errors.Is(err, internal.ErrChannelOffline) ||
 				errors.Is(err, internal.ErrPrivateStream) ||
-				errors.Is(err, internal.ErrHiddenStream)) {
+				errors.Is(err, internal.ErrHiddenStream) ||
+				errors.Is(err, internal.ErrRoomPasswordRequired)) {
 				ch.setAvailable(false)
 			}
 			if c, ok := checkFromError(err); ok {
@@ -151,7 +152,7 @@ func (ch *Channel) Monitor(runID uint64) {
 			} else if errors.Is(err, internal.ErrAgeVerification) {
 				ch.Info("age verification required; pass cookies with `-cookies` to authenticate, try again in %d min(s)", server.Config.Interval)
 			} else if errors.Is(err, internal.ErrRoomPasswordRequired) {
-				ch.Info("room requires a password, try again in %d min(s)", server.Config.Interval)
+				ch.Info("room requires a password (the site says so), it cannot be recorded; looking again in %d min(s)", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute))
 			} else if errors.Is(err, context.Canceled) {
 				// ...
 			} else {
@@ -167,8 +168,8 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 			if isExpectedOffline(err) {
 				base := time.Duration(server.Config.Interval) * time.Minute
-				if errors.Is(err, internal.ErrChannelNotFound) {
-					base = notFoundDelay(base)
+				if errors.Is(err, internal.ErrChannelNotFound) || errors.Is(err, internal.ErrRoomPasswordRequired) {
+					base = notFoundDelay(base) // neither changes in a minute: do not take the place of the channels that may be on the air
 				}
 				jitter := time.Duration(rand.Int63n(int64(base/5))) - base/10 // ±10% of interval
 				return base + jitter

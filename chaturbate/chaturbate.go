@@ -88,9 +88,24 @@ func (cb *Chaturbate) FetchAvailability(ctx context.Context, req *internal.Req, 
 		meta.Live, meta.NumViewers = true, resp.NumViewers
 		return meta, nil
 	case resp.RoomStatus != "" || resp.Code != "":
+		meta.Status = notLiveStatus(resp)
 		return meta, nil // offline, private, hidden, password-protected: cannot be recorded
 	}
 	return site.Availability{}, fmt.Errorf("chaturbate: availability answer has no room status")
+}
+
+// notLiveStatus says why a room that is not on the air cannot be recorded, when its answer says so
+// (see site.Availability.Status).
+func notLiveStatus(r apiResponse) string {
+	switch {
+	case r.Code == "unauthorized" || strings.Contains(strings.ToLower(r.Detail), "password"):
+		return "password" // the same answer the recording path takes for a password (parseAPIStream)
+	case r.RoomStatus == "private":
+		return "private"
+	case r.RoomStatus == "hidden":
+		return "hidden"
+	}
+	return ""
 }
 
 // ResolveRename implements site.Renamer: chaturbate.com/<old name>/ sends a renamed account to its new name.
@@ -122,6 +137,7 @@ type apiResponse struct {
 	RoomStatus       string `json:"room_status"`
 	HLSSource        string `json:"hls_source"`
 	Code             string `json:"code"`
+	Detail           string `json:"detail"` // the reason of an error answer ("This room requires a password.")
 	RoomTitle        string `json:"room_title"`
 	Gender           string `json:"broadcaster_gender"`
 	NumViewers       int    `json:"num_viewers"`

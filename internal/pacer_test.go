@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -331,5 +332,55 @@ func TestAnOptionalRequestIsNotMadeWhileTheLineIsLong(t *testing.T) {
 	defer cancel()
 	if err := p.wait(ctx, "h"); errors.Is(err, ErrBusy) {
 		t.Fatal("a normal request is never refused for the length of the line")
+	}
+}
+
+// A floor that fell and was blocked again falls more slowly the next time: the site keeps blocking that
+// pace, and trying it again every half hour only costs a block (and the minute of silence after it).
+func TestABlockedFloorThatFellFallsMoreSlowlyNextTime(t *testing.T) {
+	shortPace(t, 20*time.Millisecond) // forget 800 ms
+	p := newTestPacer()
+	p.blocked("h") // floor 40 ms, which is the highest so far
+	p.easeLocked(p.lastBlock.Add(paceForget))
+	if p.floor != 36*time.Millisecond {
+		t.Fatalf("the floor must fall by a tenth: %v", p.floor)
+	}
+	p.lastStep = time.Time{}
+	p.blocked("h") // blocked at the pace it fell to
+	if p.forget != 2*paceForget {
+		t.Fatalf("the wait before the floor falls must double: %v", p.forget)
+	}
+	floor := p.floor
+	p.easeLocked(p.lastBlock.Add(paceForget + paceForget/2)) // not enough any more
+	if p.floor != floor {
+		t.Fatalf("the floor must hold for the longer wait: %v, was %v", p.floor, floor)
+	}
+	p.easeLocked(p.lastBlock.Add(2 * paceForget))
+	if p.floor != floor*9/10 {
+		t.Fatalf("after the longer wait it falls a tenth: %v from %v", p.floor, floor)
+	}
+	for i := 0; i < 20; i++ { // it never goes past its limit
+		p.lastStep = time.Time{}
+		p.easeLocked(p.lastBlock.Add(paceForget))
+		p.blocked("h")
+	}
+	if p.forget > paceForgetMax {
+		t.Fatalf("the wait is limited to %v: %v", paceForgetMax, p.forget)
+	}
+}
+
+func TestPaceSummarySaysTheStateOfTheLine(t *testing.T) {
+	if got := PaceSummary("never-used.test"); !strings.Contains(got, "no page requests yet") {
+		t.Fatal(got)
+	}
+	host := "summary.test"
+	if err := NewReq().paceWait(context.Background(), host); err != nil {
+		t.Fatal(err)
+	}
+	got := PaceSummary(host)
+	for _, want := range []string{"line to summary.test", "floor", "in the last minute", "in the last 5"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %q", want, got)
+		}
 	}
 }

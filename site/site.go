@@ -39,6 +39,10 @@ type Availability struct {
 	NumViewers   int    // 0 when unknown
 	LiveThumbURL string // address of the newest preview snapshot, when the site works that way
 
+	// Why a channel that is not Live cannot be recorded, when the site says so: "private" (private or
+	// group show), "hidden", "password" (the room needs one). Empty = offline, or not told.
+	Status string
+
 	// What the same answer says about the room, so that a paused channel keeps its title (and the
 	// tags in it) and its profile picture up to date without another request. Empty = not told.
 	RoomTitle        string

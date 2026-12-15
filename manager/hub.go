@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/router/view"
 )
 
@@ -227,6 +228,13 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view i
 	}
 	sub, id := h.subscribe(snap, view)
 	defer h.unsubscribe(sub)
+	// What happens to each browser goes to the log file: when the page "freezes" and comes back, this says
+	// whether the connection was lost, dropped for being slow or never stopped.
+	opened, why := time.Now(), "the browser went away"
+	internal.Diag("SSE browser connected (%d connected, resync=%v)", h.count(), snap != nil)
+	defer func() {
+		internal.Diag("SSE browser gone after %s: %s (%d connected)", time.Since(opened).Round(time.Second), why, h.count()-1)
+	}()
 
 	rc := http.NewResponseController(w)
 	write := func(b []byte) error {
@@ -239,6 +247,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view i
 	// browser that never receives an event reconnects with a Last-Event-ID).
 	w.WriteHeader(http.StatusOK)
 	if err := write([]byte(fmt.Sprintf("retry: %d\nid: %d\n\n", hubRetryMillis, id))); err != nil {
+		why = "the first write failed"
 		return
 	}
 	flusher.Flush()
@@ -248,9 +257,11 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view i
 		case <-r.Context().Done():
 			return
 		case <-sub.dropped:
+			why = "dropped for being too slow (it reconnects by itself)"
 			return
 		case b := <-sub.ch:
 			if write(b) != nil {
+				why = "a write failed or timed out (the browser stopped reading)"
 				return
 			}
 			// Write everything that is already waiting, then flush once.
@@ -259,6 +270,7 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request, snapshot func(view i
 				select {
 				case b = <-sub.ch:
 					if write(b) != nil {
+						why = "a write failed or timed out (the browser stopped reading)"
 						return
 					}
 				default:

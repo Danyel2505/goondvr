@@ -15,9 +15,10 @@ const (
 	checkPending  checkState = iota // not looked at yet
 	checkLive                       // broadcasting in public
 	checkOffline                    // not broadcasting
-	checkPrivate                    // in a private or hidden show, or behind a password or age check
+	checkPrivate                    // in a private or hidden show, or behind an age check
 	checkBlocked                    // Cloudflare answered instead of the site, or the site refused the request (403); it tries again by itself
 	checkNotFound                   // the site has no such channel: deleted, banned or renamed
+	checkPassword                   // the room needs a password: it cannot be recorded, and that rarely changes
 )
 
 func (c checkState) String() string {
@@ -32,6 +33,8 @@ func (c checkState) String() string {
 		return "blocked"
 	case checkNotFound:
 		return "notfound"
+	case checkPassword:
+		return "password"
 	}
 	return "checking"
 }
@@ -69,8 +72,10 @@ func checkFromError(err error) (c checkState, ok bool) {
 		return checkOffline, true
 	case errors.Is(err, internal.ErrForbidden), errors.Is(err, internal.ErrCloudflareBlocked):
 		return checkBlocked, true // refused: it says nothing about the channel (it matches ErrPrivateStream too, so it comes first)
+	case errors.Is(err, internal.ErrRoomPasswordRequired):
+		return checkPassword, true
 	case errors.Is(err, internal.ErrPrivateStream), errors.Is(err, internal.ErrHiddenStream),
-		errors.Is(err, internal.ErrAgeVerification), errors.Is(err, internal.ErrRoomPasswordRequired):
+		errors.Is(err, internal.ErrAgeVerification):
 		return checkPrivate, true
 	case errors.Is(err, internal.ErrChannelNotFound):
 		return checkNotFound, true

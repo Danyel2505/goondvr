@@ -49,6 +49,7 @@ var (
 
 	probeCycle        = 60 * time.Second
 	probeIdleFactor   = 4                       // a paused channel that is not set to record by itself is probed this many times less often than one that is
+	probeLiveCycle    = 3 * time.Minute         // a paused channel that is shown as on the air (not set to record by itself): its mark is what somebody is looking at
 	probeMinSpacing   = 1500 * time.Millisecond // between two batches of probeWorkers: 2 requests a second at most, half of what the pacer lets through
 	probeMaxSpacing   = 6 * time.Second
 	probeFirstSpacing = 150 * time.Millisecond // between channels never probed yet
@@ -299,11 +300,11 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	e := &m.presence
 	type cand struct {
 		ch    *channel.Channel
-		key   int64 // when it is due: the oldest first
-		armed bool  // set to record by itself: it comes first and is never skipped
+		key   int64 // when it is due: the oldest first (within its class)
+		class int   // 0: set to record by itself; 1: shown as on the air; 2: the rest. A lower class always goes first
 	}
 	var due []cand
-	armedN, idleN := 0, 0
+	armedN, liveN, idleN := 0, 0, 0
 	firstRound := false
 	now := time.Now().UnixNano()
 
@@ -327,13 +328,23 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 			return true
 		}
 		// The channels that will start recording when they go on air are the ones that matter: they
-		// are probed first and every cycle; the others (only shown, never recorded) a few times
-		// less often, and not at all while the line to the site is long (see internal.Low).
+		// are probed first and every cycle. Next come those shown as on the air: when they stop, the
+		// card has to say so (and without this a channel is re-asked about as rarely as one that has not
+		// been on the air for weeks: the line to the site only lets through about 15 requests a minute,
+		// so a round over hundreds of channels takes half an hour). The others (only shown, never
+		// recorded) are probed a few times less often, and not at all while the line is long (see internal.Low).
 		armed := ch.AutoActive()
+		class := 2
 		cycle := int64(probeCycle)
-		if armed {
+		switch {
+		case armed:
 			armedN++
-		} else {
+			class = 0
+		case ch.OnAir():
+			liveN++
+			class = 1
+			cycle = int64(probeLiveCycle)
+		default:
 			idleN++
 			cycle *= int64(probeIdleFactor)
 		}
@@ -350,7 +361,10 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 			if last == 0 {
 				firstRound = true
 			}
-			due = append(due, cand{ch, key, armed || confirming})
+			if confirming {
+				class = 0
+			}
+			due = append(due, cand{ch, key, class})
 		}
 		return true
 	})
@@ -364,7 +378,12 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	if len(due) == 0 {
 		return 0
 	}
-	sort.Slice(due, func(i, j int) bool { return due[i].key < due[j].key })
+	sort.Slice(due, func(i, j int) bool {
+		if due[i].class != due[j].class {
+			return due[i].class < due[j].class
+		}
+		return due[i].key < due[j].key
+	})
 	if len(due) > probeWorkers {
 		due = due[:probeWorkers]
 	}
@@ -373,15 +392,19 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	var mu sync.Mutex
 	blocked := false
 	armedDue := 0
+	liveDue := 0
 	for _, c := range due {
-		if c.armed {
+		switch c.class {
+		case 0:
 			armedDue++
+		case 1:
+			liveDue++
 		}
 		wg.Add(1)
-		go func(ch *channel.Channel, armed bool) {
+		go func(ch *channel.Channel, low bool) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			if !armed {
+			if low {
 				ctx = internal.Low(ctx)
 			}
 			err := ch.ProbeAvailability(ctx, req)
@@ -401,13 +424,13 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 				blocked = true
 				mu.Unlock()
 			}
-		}(c.ch, c.armed)
+		}(c.ch, c.class == 2)
 	}
 	wg.Wait()
 
-	n := armedN + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
+	n := armedN + (liveN*int(probeCycle)+int(probeLiveCycle)-1)/int(probeLiveCycle) + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
 	wait := probeSpacing(n, len(due), firstRound)
-	internal.Diag("PROBE round: %d channels probed (%d set to record by themselves), the next in %s", len(due), armedDue, wait)
+	internal.Diag("PROBE round: %d channels probed (%d set to record by themselves, %d shown on the air), the next in %s", len(due), armedDue, liveDue, wait)
 	e.mu.Lock()
 	if blocked {
 		if e.probeBlock == 0 {

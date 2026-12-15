@@ -20,7 +20,7 @@ func TestCheckFromErrorSaysWhatTheSiteAnswered(t *testing.T) {
 		{internal.ErrPrivateStream, checkPrivate, true},
 		{internal.ErrHiddenStream, checkPrivate, true},
 		{internal.ErrAgeVerification, checkPrivate, true},
-		{internal.ErrRoomPasswordRequired, checkPrivate, true},
+		{internal.ErrRoomPasswordRequired, checkPassword, true}, // not a private show: it needs a password
 		{internal.ErrCloudflareBlocked, checkBlocked, true},
 		{errors.Join(internal.ErrForbidden, internal.ErrPrivateStream), checkBlocked, true}, // a 403 matches both: it is a refusal, not a private show
 		{internal.ErrNotFound, 0, false},                                                    // says nothing about being on the air

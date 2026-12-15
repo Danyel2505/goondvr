@@ -165,3 +165,46 @@ func TestAProbeKeepsTheTitleAndPictureOfAPausedChannel(t *testing.T) {
 		t.Fatalf("%d requests", calls.Load())
 	}
 }
+
+const roomPassword = `{"status": 401, "detail": "This room requires a password.", "code": "unauthorized", "ts_context": null}`
+const roomHidden = `{"room_status":"hidden","hls_source":""}`
+
+// A probe tells a room that needs a password from one that is offline, private or hidden, and a
+// channel that was on the air and then put a password on it stops being "on the air".
+func TestAProbeTellsAPasswordRoomFromTheOthers(t *testing.T) {
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Millisecond)
+	ch.Config.IsPaused = true
+	var body atomic.Value
+	var calls atomic.Int32
+	fakeRoomAPI(t, &body, &calls)
+	req := internal.NewReq()
+
+	for _, c := range []struct {
+		body  string
+		check string
+		air   bool
+	}{
+		{roomLive, "live", true},
+		{roomPassword, "password", false},
+		{roomLive, "live", true},
+		{roomHidden, "private", false},
+		{roomPrivate, "private", false},
+		{roomOffline, "offline", false},
+		{roomPassword, "password", false},
+	} {
+		body.Store(c.body)
+		if err := ch.ProbeAvailability(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		if info := ch.ExportInfo(); info.Check != c.check || info.IsAvailable != c.air {
+			t.Fatalf("%s: LED %q available %v, want %q %v", c.body, info.Check, info.IsAvailable, c.check, c.air)
+		}
+	}
+
+	// a room with a password comes up for probing less often (it hardly ever changes)
+	before := time.Now().Add(-time.Minute).UnixNano()
+	ch.lastProbe.Store(before)
+	if ok, last := ch.ProbeCandidate(); !ok || last != before+int64(passwordProbeExtra) {
+		t.Fatalf("a password room is pushed forward: %v %v", ok, time.Duration(last-before))
+	}
+}

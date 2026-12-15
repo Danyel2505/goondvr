@@ -353,3 +353,39 @@ func TestArmedChannelsAreProbedFirstAndMoreOften(t *testing.T) {
 		t.Fatalf("after 3 cycles the idle ones are due again: only %d probes", got)
 	}
 }
+
+// A paused channel that is shown as on the air is asked about before the channels that were never
+// asked (or are long overdue): when it stops, the card has to say so, and it does not wait for its turn
+// in a round over hundreds of channels.
+func TestChannelsShownOnTheAirAreProbedBeforeTheRest(t *testing.T) {
+	m, f, req := presenceRig(t, "", "live1", "idle1", "idle2", "idle3")
+	f.rooms["live1"] = liveRoom
+	v, _ := m.Channels.Load(entity.ChannelID("chaturbate", "live1"))
+	live := v.(*channel.Channel)
+	live.ApplyPresence(&site.Presence{Live: true}) // shown as on the air
+
+	oldCycle, oldLive, oldWorkers := probeCycle, probeLiveCycle, probeWorkers
+	probeCycle, probeLiveCycle, probeWorkers = time.Hour, 100*time.Millisecond, 1
+	defer func() { probeCycle, probeLiveCycle, probeWorkers = oldCycle, oldLive, oldWorkers }()
+	need := map[string]bool{"chaturbate": true}
+
+	_, before := live.ProbeCandidate()
+	time.Sleep(150 * time.Millisecond) // the mark is older than its cycle
+	m.probeRound(req, need)            // room for one: it is the live one, not any of the three never asked
+	if _, after := live.ProbeCandidate(); after <= before {
+		t.Fatal("the channel shown on the air was not asked about first")
+	}
+	if got := f.roomCalls.Load(); got != 1 {
+		t.Fatalf("%d channels were asked about, want 1", got)
+	}
+
+	// and when the site says it stopped, the mark goes
+	f.mu.Lock()
+	f.rooms["live1"] = offRoom
+	f.mu.Unlock()
+	time.Sleep(150 * time.Millisecond)
+	m.probeRound(req, need)
+	if live.IsAvailable() {
+		t.Fatal("the mark of a channel that stopped is still there")
+	}
+}

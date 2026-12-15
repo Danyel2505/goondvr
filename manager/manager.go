@@ -67,6 +67,7 @@ func New() (*Manager, error) {
 	m.presence.kick = make(chan struct{}, 1)
 	go m.diskMonitor()
 	go m.presenceLoop()
+	go m.healthLoop()
 	var detectCtx context.Context
 	detectCtx, m.detectStop = context.WithCancel(context.Background())
 	go m.detectLoop(detectCtx)
