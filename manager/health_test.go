@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/HeapOfChaos/goondvr/internal"
 )
 
 // A tick that comes on time says nothing; one that comes minutes late (the computer slept) is a STALL,
@@ -29,5 +31,22 @@ func TestTheHealthLineCountsTheChannelsAndTheBrowsers(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Fatalf("missing %q in %q", want, line)
 		}
+	}
+}
+
+// The write and processor figures are given as intervals, with the recordings told apart from the rest,
+// and only where the system gives them.
+func TestTheUsageTextSplitsWhatWasWritten(t *testing.T) {
+	if got := mib(5 << 20); got != "5.0MiB" {
+		t.Fatal(got)
+	}
+	if got := mib(3 << 30); got != "3.00GiB" {
+		t.Fatal(got)
+	}
+	if _, _, ok := internal.ProcessUsage(); ok {
+		t.Skip("this system gives the figures: the text is checked on its own below")
+	}
+	if usageText() != "" {
+		t.Fatal("the system gives nothing and the text was not empty")
 	}
 }

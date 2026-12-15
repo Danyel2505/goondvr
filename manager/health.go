@@ -31,6 +31,9 @@ func (m *Manager) healthLoop() {
 		if now.Sub(lastLine) >= healthEvery {
 			lastLine = now
 			internal.Diag("%s", m.healthLine())
+			if s := internal.Sensors(); s != "" {
+				internal.Diag("%s", s)
+			}
 		}
 	}
 }
@@ -43,6 +46,54 @@ func wall(t time.Time) time.Time { return t.Round(0) }
 func stalled(last, now time.Time) (time.Duration, bool) {
 	late := now.Sub(last) - healthTick
 	return late, late > healthStall
+}
+
+// What the program had used and written at the last HEALTH line.
+var lastUse struct {
+	at         time.Time
+	cpu        time.Duration
+	wrote, rec uint64
+}
+
+var startedAt = time.Now()
+
+// usageText says, for the interval since the last line, how much processor the program really used (user
+// and kernel, which the counter of the scheduler leaves out) and how much it wrote to disk, split into
+// what went into recordings and everything else (log, lists, indexes). "" where the system does not tell.
+func usageText() string {
+	cpu, wrote, ok := internal.ProcessUsage()
+	if !ok {
+		return ""
+	}
+	rec, now := internal.Recorded(), time.Now()
+	from := lastUse.at
+	if from.IsZero() {
+		from = startedAt
+	}
+	span := now.Sub(from)
+	text := ""
+	if span > 0 {
+		dRec, dWrote := rec-lastUse.rec, wrote-lastUse.wrote
+		if lastUse.at.IsZero() {
+			dRec, dWrote = rec, wrote
+		}
+		other := uint64(0)
+		if dWrote > dRec {
+			other = dWrote - dRec
+		}
+		dCPU := cpu - lastUse.cpu
+		text = fmt.Sprintf(" proc-cpu=%.1f%%-of-one-core writes=%s(recordings %s, other %s)in-%s total-written=%s",
+			100*float64(dCPU)/float64(span), mib(dWrote), mib(dRec), mib(other), span.Round(time.Second), mib(wrote))
+	}
+	lastUse.at, lastUse.cpu, lastUse.wrote, lastUse.rec = now, cpu, wrote, rec
+	return text
+}
+
+func mib(b uint64) string {
+	if b >= 1<<30 {
+		return fmt.Sprintf("%.2fGiB", float64(b)/(1<<30))
+	}
+	return fmt.Sprintf("%.1fMiB", float64(b)/(1<<20))
 }
 
 func (m *Manager) healthLine() string {
@@ -65,6 +116,6 @@ func (m *Manager) healthLine() string {
 		answered = time.Since(m.presence.lastAnswer).Round(time.Second).String() + " ago"
 	}
 	m.presence.mu.Unlock()
-	return fmt.Sprintf("HEALTH channels=%d recording=%d shown-on-air=%d browsers=%d goroutines=%d heap=%dMiB %s (%s); the site last answered about channels %s; %s",
-		total, recording, onAir, m.hub.count(), runtime.NumGoroutine(), ms.HeapAlloc>>20, internal.OwnLoad(), internal.CoresSummary(), answered, internal.PaceSummary("chaturbate.com"))
+	return fmt.Sprintf("HEALTH channels=%d recording=%d shown-on-air=%d browsers=%d goroutines=%d heap=%dMiB %s (%s)%s; the site last answered about channels %s; %s",
+		total, recording, onAir, m.hub.count(), runtime.NumGoroutine(), ms.HeapAlloc>>20, internal.OwnLoad(), internal.CoresSummary(), usageText(), answered, internal.PaceSummary("chaturbate.com"))
 }

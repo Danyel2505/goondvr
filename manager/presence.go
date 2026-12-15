@@ -282,9 +282,10 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 		airChanged = airChanged || a
 	}
 	// The "last seen" dates change with every on-air mark: writing the whole list each time would cost more
-	// than the date is worth, so those changes wait (at most 5 minutes; a normal exit saves them anyway).
+	// than the date is worth (and wears the disk), so those changes wait (a normal exit saves them anyway;
+	// a crash loses at most this much of a date shown to the minute).
 	e.mu.Lock()
-	saveSeen := airChanged && time.Since(e.seenSaved) > 5*time.Minute
+	saveSeen := airChanged && time.Since(e.seenSaved) > seenSaveEvery
 	if tagsChanged || saveSeen {
 		e.seenSaved = time.Now()
 	}
@@ -293,6 +294,10 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 		m.SaveConfigSoon()
 	}
 }
+
+// seenSaveEvery is the shortest time between two writes of the channel list that happen only because the
+// "last seen" dates moved. (A variable only so that tests can change it.)
+var seenSaveEvery = 30 * time.Minute
 
 // probeRound runs the per-channel method for one small batch of channels and
 // returns how long to wait before the next batch (0 = nothing was due).

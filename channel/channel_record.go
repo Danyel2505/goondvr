@@ -338,6 +338,7 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 			return fmt.Errorf("write mp4 init segment: %w", err)
 		}
 		ch.Filesize += n
+		internal.AddRecorded(n)
 	}
 
 	n, err := ch.File.Write(b)
@@ -347,6 +348,7 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 	}
 
 	ch.Filesize += n
+	internal.AddRecorded(n)
 	ch.Duration += duration
 	ch.detectKeep(b, ch.Duration-duration)
 	formattedDuration := internal.FormatDuration(ch.Duration)
