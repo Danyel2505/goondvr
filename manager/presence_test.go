@@ -549,3 +549,20 @@ func TestTheRoundsDoNotAddAPauseWhenTheLineAlreadyHoldsThemBack(t *testing.T) {
 		t.Fatalf("the pause after a round that took longer than the spacing is %v, want almost none (but not 0, which means \"nothing was due\")", d)
 	}
 }
+
+// The open pages light a card up while its channel is being asked about.
+func TestTheCardsOfTheChannelsBeingAskedAboutAreAnnounced(t *testing.T) {
+	m, _, req := presenceRig(t, "", "a")
+	sub, _ := m.hub.subscribe(nil, 0)
+	defer m.hub.unsubscribe(sub)
+	m.probeRound(req, map[string]bool{"chaturbate": true})
+	id := entity.ChannelID("chaturbate", "a")
+	var got string
+	for len(sub.ch) > 0 {
+		got += string(<-sub.ch)
+	}
+	on, off := strings.Index(got, "event: probe-on\ndata: "+id+"\n"), strings.Index(got, "event: probe-off\ndata: "+id+"\n")
+	if on < 0 || off < on {
+		t.Fatalf("probe-on must come first and then probe-off for %s, got:\n%s", id, got)
+	}
+}

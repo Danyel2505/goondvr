@@ -106,6 +106,10 @@
             /* Hide every picture (the script also stops downloading them) */
             html.hide-images .img-switcher, html.hide-images .grid-img-switcher, html.hide-images .collapsed-img-switcher { display: none !important; }
 
+            /* A channel being asked about: its card glows softly around the edge (no animation, so it costs nothing) */
+            .channel-box { transition: box-shadow 0.35s ease; }
+            .channel-box.is-probing { box-shadow: 0 0 0 2px rgba(47,111,237,0.6), 0 0 14px 3px rgba(47,111,237,0.35) !important; }
+
             /* Search / tag filter */
             .channel-box.is-filtered { display: none !important; }
             .tag-chip, .card-tag { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0 0.3rem 0.3rem 0; padding: 0.1rem 0.5rem; border-radius: 999px;
@@ -1285,6 +1289,9 @@
                 // A channel was added or removed (from this page, another one or the phone app).
                 es.addEventListener('channel-add', function (e) { addBox(e.data); });
                 es.addEventListener('channel-del', function (e) { const b = boxOf(e.data); if (b) dropBox(b); });
+                // The server is asking the site about a channel (or has just done so): its card glows meanwhile.
+                es.addEventListener('probe-on', function (e) { setProbing(e.data, true); });
+                es.addEventListener('probe-off', function (e) { setProbing(e.data, false); });
                 if (again) { // events may have been missed while it was disconnected
                     es.addEventListener('open', function once() { es.removeEventListener('open', once); syncChannelSet(); });
                 }
@@ -2181,6 +2188,14 @@
             function boxOf(id) {
                 const e = document.querySelector('[sse-swap="' + CSS.escape(id) + '-info"]');
                 return e ? e.closest('.channel-box') : null;
+            }
+            const probeTimers = new Map();
+            function setProbing(id, on) {
+                clearTimeout(probeTimers.get(id));
+                probeTimers.delete(id);
+                const b = boxOf(id);
+                if (b) b.classList.toggle('is-probing', on);
+                if (on) probeTimers.set(id, setTimeout(function () { setProbing(id, false); }, 20000)); // an end that never arrived
             }
             function boxFromHtml(html) {
                 const tpl = document.createElement('template');

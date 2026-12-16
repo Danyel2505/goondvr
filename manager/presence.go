@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/HeapOfChaos/goondvr/channel"
+	"github.com/HeapOfChaos/goondvr/entity"
 	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/server"
 	"github.com/HeapOfChaos/goondvr/site"
@@ -515,8 +516,11 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 			if low {
 				ctx = internal.Low(ctx)
 			}
+			cardID := entity.ChannelID(ch.Config.Site, ch.Config.Username)
+			m.hub.publish(hubMessage{event: "probe-on", data: []byte(cardID)}) // the open pages light its card up
 			err := ch.ProbeAvailability(ctx, req)
 			cancel()
+			m.hub.publish(hubMessage{event: "probe-off", data: []byte(cardID)})
 			if err != nil {
 				internal.Diag("PROBE %s: %v", ch.Config.Username, err)
 			}
