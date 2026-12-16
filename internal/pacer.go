@@ -35,7 +35,7 @@ import (
 var (
 	paceBase      = 250 * time.Millisecond // normal gap between two page requests to the same host
 	paceMax       = 4 * time.Second
-	paceRelaxMin  = 3 * time.Second // after a floor that high, the floor never falls below this (a gap of 2 s, 30 requests a minute, is blocked; 4 s ran for hours without a block)
+	paceRelaxMin  = 3 * time.Second  // after a floor that high, the floor never falls below this (a gap of 2 s, 30 requests a minute, is blocked; 4 s ran for hours without a block)
 	paceStep      = 5 * time.Second  // the gap doubles at most this often
 	paceEase      = 30 * time.Second // and shrinks by a fifth after this long without a block
 	paceForget    = 10 * time.Minute // the floor falls by a tenth after this long without a block

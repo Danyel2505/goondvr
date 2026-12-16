@@ -305,6 +305,32 @@ var seenSaveEvery = 30 * time.Minute
 // shares: the 66 armed channels of a 351-channel list are then asked about about 4 times as often each.)
 var probeShareArmed, probeShareRest = 1, 1
 
+// idleWeight says how long a paused channel that is not set to record by itself can wait, compared with
+// the busiest ones, from when it was last on the air: one that streamed in the last 3 hours is the most
+// likely to be on the air again, one not seen for weeks the least. Once the line to the site is the limit
+// (it lets through about 15 requests a minute, whatever the number of channels), it is the order of the
+// probes, not their number, that can be improved: each channel is asked about in proportion to its weight.
+func idleWeight(lastLive int64, now time.Time) int64 {
+	if lastLive == 0 {
+		return 8
+	}
+	switch age := now.Sub(time.Unix(lastLive, 0)); {
+	case age < 3*time.Hour:
+		return 1
+	case age < 24*time.Hour:
+		return 2
+	case age < 7*24*time.Hour:
+		return 4
+	}
+	return 8
+}
+
+// idleKey orders the paused channels that are not set to record by themselves: the smaller, the sooner.
+// It is minus how many times its own wait (cycle times its weight) the channel has already waited.
+func idleKey(now, last, cycle, lastLive int64) int64 {
+	return -int64(float64(now-last) / float64(cycle*idleWeight(lastLive, time.Unix(0, now))) * 1e6)
+}
+
 type probeCand struct {
 	ch         *channel.Channel
 	key        int64 // when it is due: the oldest first (within its list)
@@ -393,7 +419,8 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 	var lists probeLists
 	armedN, liveN, idleN := 0, 0, 0
 	firstRound := false
-	now := time.Now().UnixNano()
+	started := time.Now()
+	now := started.UnixNano()
 
 	e.mu.Lock()
 	confirm := e.confirm
@@ -443,6 +470,8 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 				key = 0
 			case last == 0:
 				key = 1
+			case class == 2: // the one that has waited longest compared with how long it can wait first
+				key = idleKey(now, last, cycle, ch.LastLiveUnix())
 			}
 			if last == 0 {
 				firstRound = true
@@ -509,6 +538,12 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 
 	n := armedN + (liveN*int(probeCycle)+int(probeLiveCycle)-1)/int(probeLiveCycle) + (idleN+probeIdleFactor-1)/probeIdleFactor // channels' worth of probes per cycle
 	wait := probeSpacing(n, len(due), firstRound)
+	// The pause is counted from the start of the batch: while the line to the site holds the batch back (a
+	// round of three takes 11 s at a request every 3.6 s) nothing may be added to that, or the line sits idle
+	// between two rounds (12 % of its capacity in the logs).
+	if wait -= time.Since(started); wait < 0 {
+		wait = 0
+	}
 	internal.Diag("PROBE round: %d channels probed (%d for the first time, %d set to record by themselves, %d shown on the air), the next in %s", len(due), firstDue, armedDue, liveDue, wait)
 	e.mu.Lock()
 	if blocked {
@@ -524,7 +559,7 @@ func (m *Manager) probeRound(req *internal.Req, needProbe map[string]bool) time.
 		e.probeBlock = 0
 	}
 	e.mu.Unlock()
-	return wait + time.Duration(rand.Int63n(int64(wait/5)+1))
+	return max(wait+time.Duration(rand.Int63n(int64(wait/5)+1)), time.Millisecond) // 0 would mean "nothing was due"
 }
 
 // probeSpacing is the pause after a batch of `batch` probes when n channels are

@@ -71,6 +71,14 @@ func (ch *Channel) ProbeCandidate() (eligible bool, last int64) {
 	return true, last
 }
 
+// LastLiveUnix is the last moment the channel was seen on the air (0 = never): when the presence
+// engine has to choose whom to ask about first, the ones seen recently go before the rest.
+func (ch *Channel) LastLiveUnix() int64 {
+	ch.stateMu.RLock()
+	defer ch.stateMu.RUnlock()
+	return max(ch.LastSeen, ch.StreamedAt)
+}
+
 // ProbeAvailability asks the site once whether the channel is broadcasting and
 // updates the card if the answer changed. A failed probe leaves the previous
 // answer alone and is returned so that the caller can back off.

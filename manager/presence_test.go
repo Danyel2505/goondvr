@@ -24,6 +24,7 @@ type fakeSite struct {
 	rooms     map[string]string
 	listCalls atomic.Int32
 	roomCalls atomic.Int32
+	delay     time.Duration // how long a room answer takes
 }
 
 func (f *fakeSite) handler(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,7 @@ func (f *fakeSite) handler(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, f.listBody)
 	case strings.HasPrefix(r.URL.Path, "/api/chatvideocontext/"):
 		f.roomCalls.Add(1)
+		time.Sleep(f.delay)
 		name := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/chatvideocontext/"), "/")
 		if b, ok := f.rooms[name]; ok {
 			fmt.Fprint(w, b)
@@ -460,5 +462,90 @@ func TestARoundFillsItsSlotsInOrder(t *testing.T) {
 	l.add(probeCand{key: 6, class: 1})
 	if got := chooseProbes(&l, 3, &credit); len(got) != 2 {
 		t.Fatalf("with only two live ones due, %d were chosen", len(got))
+	}
+}
+
+func TestIdleWeightGrowsWithTheTimeSinceTheChannelWasOnTheAir(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		ago  time.Duration
+		want int64
+	}{{time.Hour, 1}, {10 * time.Hour, 2}, {3 * 24 * time.Hour, 4}, {40 * 24 * time.Hour, 8}} {
+		if got := idleWeight(now.Add(-c.ago).Unix(), now); got != c.want {
+			t.Fatalf("seen %v ago: weight %d, want %d", c.ago, got, c.want)
+		}
+	}
+	if got := idleWeight(0, now); got != 8 {
+		t.Fatalf("never seen: weight %d, want 8", got)
+	}
+}
+
+// With more channels than the line to the site can ask about, each is asked about in proportion to how
+// recently it was on the air, and none is left out.
+func TestThePausedOnesAreAskedAboutInProportionToHowRecentlyTheyStreamed(t *testing.T) {
+	const hotN, coldN, ticks = 20, 100, 4000
+	now := time.Now()
+	type ch struct {
+		last     int64
+		lastLive int64
+		served   int
+		hot      bool
+	}
+	var all []*ch
+	for i := 0; i < hotN; i++ {
+		all = append(all, &ch{hot: true})
+	}
+	for i := 0; i < coldN; i++ {
+		all = append(all, &ch{})
+	}
+	cycle := int64(4 * time.Minute)
+	clock := now.UnixNano()
+	for i := 0; i < ticks; i++ { // one probe a tick, a tick being 4 s
+		clock += int64(4 * time.Second)
+		var best *ch
+		var bestKey int64
+		for _, c := range all {
+			if c.last == 0 {
+				c.last = clock - cycle // as if asked once, a cycle ago
+			}
+			if c.hot {
+				c.lastLive = clock/1e9 - 3600 // always seen an hour ago, however long the test runs
+			}
+			if k := idleKey(clock, c.last, cycle, c.lastLive); best == nil || k < bestKey {
+				best, bestKey = c, k
+			}
+		}
+		best.last, best.served = clock, best.served+1
+	}
+	hot, cold := 0, 0
+	for i, c := range all {
+		if c.served == 0 {
+			t.Fatalf("channel %d was never asked about", i)
+		}
+		if i < hotN {
+			hot += c.served
+		} else {
+			cold += c.served
+		}
+	}
+	ratio := float64(hot) / hotN / (float64(cold) / coldN) // asked about per channel, hot over cold
+	if ratio < 6 || ratio > 10 {
+		t.Fatalf("a channel seen in the last hours is asked about %.1f times as often as one not seen for weeks, want about 8", ratio)
+	}
+}
+
+// The pause between rounds is counted from the start of the batch: when the batch itself took longer
+// than the pause (the line to the site holds it back), the next round does not wait any more.
+func TestTheRoundsDoNotAddAPauseWhenTheLineAlreadyHoldsThemBack(t *testing.T) {
+	m, f, req := presenceRig(t, "", "a", "b")
+	f.mu.Lock()
+	f.delay = 80 * time.Millisecond // each answer takes longer than the pause below
+	f.mu.Unlock()
+	oldMin, oldMax, oldFirst := probeMinSpacing, probeMaxSpacing, probeFirstSpacing
+	probeMinSpacing, probeMaxSpacing, probeFirstSpacing = 20*time.Millisecond, 20*time.Millisecond, 20*time.Millisecond
+	defer func() { probeMinSpacing, probeMaxSpacing, probeFirstSpacing = oldMin, oldMax, oldFirst }()
+	d := m.probeRound(req, map[string]bool{"chaturbate": true})
+	if d <= 0 || d > 5*time.Millisecond {
+		t.Fatalf("the pause after a round that took longer than the spacing is %v, want almost none (but not 0, which means \"nothing was due\")", d)
 	}
 }

@@ -18,7 +18,9 @@ func shortPace(t *testing.T, base time.Duration) {
 	t.Helper()
 	ob, om, os_, oe, of, ol, or := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin
 	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = base, 8*base, 4*base, 6*base, 40*base, 100*base, 5*base
-	t.Cleanup(func() { paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = ob, om, os_, oe, of, ol, or })
+	t.Cleanup(func() {
+		paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = ob, om, os_, oe, of, ol, or
+	})
 }
 
 func newTestPacer() *pacer { return &pacer{gap: paceBase} }
