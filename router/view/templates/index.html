@@ -288,6 +288,12 @@
                         <option value="seen">{{ t $.Lang "Order: last seen (most recent first)" }}</option>
                     </select>
                 </div>
+                <div class="ts-select is-fluid is-small has-top-spaced-small" title="{{ t $.Lang "Picture of the channels that are not on the air: their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
+                    <select id="offline-thumb-select" aria-label="{{ t $.Lang "Picture of the channels that are not on the air: their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
+                        <option value="card">{{ t $.Lang "Not on the air: profile picture" }}</option>
+                        <option value="frame">{{ t $.Lang "Not on the air: last frame" }}</option>
+                    </select>
+                </div>
                 <label class="ts-checkbox is-small has-top-spaced-small">
                     <input type="checkbox" id="only-air" />
                     {{ t $.Lang "On air or recording only" }}
@@ -1240,11 +1246,12 @@
             // nobody can see), each at its own moment so they do not all load at
             // once, a few at a time, and a failed or hung image is retried later
             // while the previous picture stays on screen.
-            const LIVE_FOCUS_MS = 8 * 1000;             // online channel whose card is really on screen: about as often as the site renews the picture
-            const LIVE_REFRESH_MS = 20 * 1000;          // online channel whose card is only near the screen
-            const THUMB_MAX_RATE = 3;                   // images per second for all the cards together: with many cards on
+            const LIVE_FOCUS_MS = 4 * 1000;             // online channel whose card is really on screen: as soon as the site has a new picture
+            const LIVE_REFRESH_MS = 12 * 1000;          // online channel whose card is only near the screen
+            const THUMB_MAX_RATE = 6;                   // images per second for all the cards together: with many cards on
                                                         // screen each one is renewed less often, so the load stays bounded
             const OFFLINE_REFRESH_MS = 5 * 60 * 1000;   // channel that is not: its picture hardly changes
+            const FRAME_RETRY_MS = 30 * 60 * 1000;      // the site had no last frame of an offline channel: its profile picture shows for this long
             const LIVE_RETRY_MS = [5000, 10000, 20000, 40000]; // after a failed load
             const THUMB_TIMEOUT_MS = 15000;             // one image may take this long
             const THUMB_PARALLEL = 4;                   // images loading at the same time
@@ -1317,11 +1324,15 @@
 
             // One picture per card, the cheapest one that is useful: the live preview while the channel
             // is on the air (straight from the site's image server, renewed only while the card is on
-            // screen), otherwise the profile picture (one download, kept by the browser). There is no
-            // switch between the two: showing both only doubled the downloads.
+            // screen), otherwise the profile picture (one download, kept by the browser) or, if the
+            // "last frame" choice is on, the last picture of its broadcast that the site's image server
+            // still has (the profile picture shows when it has none). Showing both at once only doubled the downloads.
+            let offlineThumb = readStored('dvr-offline-thumb') === 'frame' ? 'frame' : 'card';
             function effectiveThumbMode(switcher) {
                 const isLive = switcher.dataset.isLive.trim() === 'true';
-                return (isLive || switcher.dataset.hasCard !== '1') ? 'live' : 'card';
+                if (isLive || switcher.dataset.hasCard !== '1') return 'live';
+                if (offlineThumb !== 'frame') return 'card';
+                return Date.now() - thumbInfo(switcher.dataset.channelId).frameBadAt < FRAME_RETRY_MS ? 'card' : 'live';
             }
 
             // What is known about the previews of each channel. The cards are redrawn
@@ -1330,7 +1341,7 @@
             function thumbInfo(channelID) {
                 let st = thumbState.get(channelID);
                 if (!st) {
-                    st = { live: '', loadedAt: 0, failAt: 0, loading: false, fails: 0, isLive: null,
+                    st = { live: '', loadedAt: 0, failAt: 0, loading: false, fails: 0, isLive: null, frameBadAt: 0,
                            card: { url: '', ok: false, loading: false, fails: 0, retryAt: 0 } };
                     thumbState.set(channelID, st);
                 }
@@ -1415,12 +1426,9 @@
                 const mode = effectiveThumbMode(switcher);
                 const channelID = switcher.dataset.channelId;
                 const st = thumbInfo(channelID);
-                if (mode === 'live') {
-                    if (st.live) showThumb(el, st.live);
-                } else {
-                    const url = CARD_THUMB_URL(channelID, switcher.dataset.cardVer);
-                    if (st.card.ok && st.card.url === url) showThumb(el, url);
-                }
+                const url = CARD_THUMB_URL(channelID, switcher.dataset.cardVer);
+                if (mode === 'live' && st.live) showThumb(el, st.live);
+                else if (st.card.ok && st.card.url === url && (mode === 'card' || switcher.dataset.hasCard === '1')) showThumb(el, url); // no last frame yet: the profile picture meanwhile
             }
 
             function repaintChannel(channelID) {
@@ -1450,7 +1458,7 @@
             }
 
             // Forget when the picture was loaded: it is renewed again on the next tick.
-            function thumbDueNow(st) { st.loadedAt = 0; st.failAt = 0; st.fails = 0; }
+            function thumbDueNow(st) { st.loadedAt = 0; st.failAt = 0; st.fails = 0; st.frameBadAt = 0; }
 
             // Starts downloading a newer picture for the card if one is due.
             function ensureThumb(switcher, now) {
@@ -1469,7 +1477,7 @@
                     // A new address every refresh (the CDN keeps the picture for a while
                     // per address); `r` changes after a failure so a bad answer is not reused.
                     const src = LIVE_THUMB_URL(switcher.dataset.username, switcher.dataset.site || 'chaturbate', channelID)
-                        + '?' + Math.floor(now / 5000) + (st.fails ? '&r=' + st.fails : '');
+                        + '?' + Math.floor(now / 2000) + (st.fails ? '&r=' + st.fails : '');
                     enqueueThumbLoad(src, channelID).then(() => {
                         st.live = src;
                         st.fails = 0;
@@ -1479,21 +1487,29 @@
                         if (err === THUMB_STALE) return; // it left the screen while it waited: not a failure
                         st.fails++;
                         st.failAt = Date.now();
+                        if (!isLive && switcher.dataset.hasCard === '1') { st.frameBadAt = st.failAt; repaintChannel(channelID); } // the site has no last frame: the profile picture
                     }).then(() => { st.loading = false; });
+                    if (!isLive && !st.live) ensureCard(switcher, now, st); // the profile picture shows until the frame arrives
                 } else {
-                    const url = CARD_THUMB_URL(channelID, switcher.dataset.cardVer);
-                    const c = st.card;
-                    if (c.url !== url) { c.url = url; c.ok = false; c.loading = false; c.fails = 0; c.retryAt = 0; }
-                    if (c.ok || c.loading || now < c.retryAt) return;
-                    c.loading = true;
-                    enqueueThumbLoad(url, channelID).then(() => {
-                        if (c.url === url) { c.ok = true; repaintChannel(channelID); }
-                    }, err => {
-                        if (err === THUMB_STALE) return;
-                        c.fails++;
-                        c.retryAt = Date.now() + Math.min(60000, 5000 * c.fails);
-                    }).then(() => { if (c.url === url) c.loading = false; });
+                    ensureCard(switcher, now, st);
                 }
+            }
+
+            // The profile picture of a card: one download, kept by the browser.
+            function ensureCard(switcher, now, st) {
+                const channelID = switcher.dataset.channelId;
+                const url = CARD_THUMB_URL(channelID, switcher.dataset.cardVer);
+                const c = st.card;
+                if (c.url !== url) { c.url = url; c.ok = false; c.loading = false; c.fails = 0; c.retryAt = 0; }
+                if (c.ok || c.loading || now < c.retryAt) return;
+                c.loading = true;
+                enqueueThumbLoad(url, channelID).then(() => {
+                    if (c.url === url) { c.ok = true; repaintChannel(channelID); }
+                }, err => {
+                    if (err === THUMB_STALE) return;
+                    c.fails++;
+                    c.retryAt = Date.now() + Math.min(60000, 5000 * c.fails);
+                }).then(() => { if (c.url === url) c.loading = false; });
             }
 
             // Cards that are (nearly) on screen. Cards of the hidden views and cards
@@ -2778,6 +2794,18 @@
                     writeStored('dvr-hide-images', imagesHidden ? '1' : '0');
                     if (imagesHidden) { while (thumbQueue.length) thumbQueue.pop().reject(THUMB_STALE); }
                     else requestAnimationFrame(tickThumbs); // pictures come back right away
+                });
+            }
+
+            const offlineThumbSelect = document.getElementById('offline-thumb-select');
+            if (offlineThumbSelect) {
+                offlineThumbSelect.value = offlineThumb;
+                offlineThumbSelect.addEventListener('change', function () {
+                    offlineThumb = offlineThumbSelect.value === 'frame' ? 'frame' : 'card';
+                    writeStored('dvr-offline-thumb', offlineThumb);
+                    thumbState.forEach(thumbDueNow);
+                    activeSwitchers().forEach(paintThumb);
+                    requestAnimationFrame(tickThumbs);
                 });
             }
 
