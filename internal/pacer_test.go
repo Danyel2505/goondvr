@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +16,9 @@ import (
 
 func shortPace(t *testing.T, base time.Duration) {
 	t.Helper()
-	ob, om, os_, oe, of, ol := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog
-	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog = base, 8*base, 4*base, 6*base, 40*base, 100*base
-	t.Cleanup(func() { paceBase, paceMax, paceStep, paceEase, paceForget, paceLog = ob, om, os_, oe, of, ol })
+	ob, om, os_, oe, of, ol, or := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin
+	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = base, 8*base, 4*base, 6*base, 40*base, 100*base, 5*base
+	t.Cleanup(func() { paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = ob, om, os_, oe, of, ol, or })
 }
 
 func newTestPacer() *pacer { return &pacer{gap: paceBase} }
@@ -118,13 +119,17 @@ func TestPacerSlowsDownOnBlocksAndComesBack(t *testing.T) {
 	if p.lastLog != firstLog {
 		t.Fatal("the log must tell about blocks only once in a while")
 	}
-	// a long quiet (the clock is given, so the test does not sleep): back to the base gap
+	// a long quiet (the clock is given, so the test does not sleep): back to the base gap, or to
+	// paceRelaxMin when the floor had been that slow (see TestTheFloorDoesNotFallBelowTheLimitOnceItWasThatHigh)
 	p.mu.Lock()
 	p.easeLocked(p.lastBlock.Add(60 * paceForget))
-	gap := p.gap
+	gap, want := p.gap, paceBase
+	if p.peak >= paceRelaxMin {
+		want = paceRelaxMin
+	}
 	p.mu.Unlock()
-	if gap != paceBase {
-		t.Fatalf("the gap must shrink back after a long quiet: %v", gap)
+	if gap != want {
+		t.Fatalf("the gap must shrink back after a long quiet: %v, want %v", gap, want)
 	}
 }
 
@@ -261,6 +266,50 @@ func TestTheLearnedPaceSurvivesARestart(t *testing.T) {
 	p.easeLocked(time.Now().Add(60 * paceForget)) // a long time later it is forgotten, as without a restart
 	if p.floor != paceBase || p.gap != paceBase {
 		t.Fatalf("gap %v, floor %v", p.gap, p.floor)
+	}
+}
+
+// The program being off is not a quiet spell: a block of yesterday still holds the floor at the start.
+func TestTheTimeTheProgramWasOffDoesNotForgetTheLearnedPace(t *testing.T) {
+	shortPace(t, 20*time.Millisecond)
+	file := filepath.Join(t.TempDir(), "conf", "pace.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour).Unix()
+	if err := os.WriteFile(file, []byte(`{"old.test":{"floor_ms":80,"at":`+strconv.FormatInt(old, 10)+`}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	savedMu.Lock()
+	PaceFile, saved = file, nil
+	savedMu.Unlock()
+	pacers.Delete("old.test")
+	t.Cleanup(func() { savedMu.Lock(); PaceFile, saved = "", nil; savedMu.Unlock(); pacers.Delete("old.test") })
+
+	p := pacerFor("old.test")
+	if p.floor != 80*time.Millisecond || p.gap != 80*time.Millisecond {
+		t.Fatalf("a block of two days ago must still count at the start: gap %v, floor %v", p.gap, p.floor)
+	}
+	p.easeLocked(time.Now().Add(paceForget)) // it falls as usual from now on
+	if p.floor != 72*time.Millisecond {
+		t.Fatalf("floor %v", p.floor)
+	}
+}
+
+// A floor that was as slow as paceRelaxMin is never lowered under it by itself; a lower one goes on to the base.
+func TestTheFloorDoesNotFallBelowTheLimitOnceItWasThatHigh(t *testing.T) {
+	shortPace(t, 20*time.Millisecond) // paceRelaxMin of the test = 100 ms
+	p := newTestPacer()
+	p.floor, p.peak, p.floorAt = 160*time.Millisecond, 160*time.Millisecond, time.Now()
+	p.easeLocked(p.floorAt.Add(100 * paceForget))
+	if p.floor != paceRelaxMin {
+		t.Fatalf("the floor must stop at %v: %v", paceRelaxMin, p.floor)
+	}
+	q := newTestPacer()
+	q.floor, q.peak, q.floorAt = 60*time.Millisecond, 60*time.Millisecond, time.Now()
+	q.easeLocked(q.floorAt.Add(100 * paceForget))
+	if q.floor != paceBase {
+		t.Fatalf("a floor that was never that slow goes back to the base: %v", q.floor)
 	}
 }
 

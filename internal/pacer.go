@@ -35,6 +35,7 @@ import (
 var (
 	paceBase      = 250 * time.Millisecond // normal gap between two page requests to the same host
 	paceMax       = 4 * time.Second
+	paceRelaxMin  = 3 * time.Second // after a floor that high, the floor never falls below this (a gap of 2 s, 30 requests a minute, is blocked; 4 s ran for hours without a block)
 	paceStep      = 5 * time.Second  // the gap doubles at most this often
 	paceEase      = 30 * time.Second // and shrinks by a fifth after this long without a block
 	paceForget    = 10 * time.Minute // the floor falls by a tenth after this long without a block
@@ -175,13 +176,16 @@ func pacerFor(host string) *pacer {
 	loadSavedLocked()
 	sp, ok := saved[host]
 	savedMu.Unlock()
-	if ok && sp.FloorMs > 0 { // blocked in an earlier run: start from there (easeLocked lowers it with the time gone by)
-		at := time.Unix(sp.At, 0)
+	if ok && sp.FloorMs > 0 { // blocked in an earlier run: start from there
+		// The time the program was off does not count as time without a block: the site's limit
+		// did not change meanwhile, and starting fast again cost four blocks and, because they came
+		// "after the floor had fallen", a floor that then stayed for hours. From here it falls as usual.
+		now := time.Now()
 		n.floor = time.Duration(sp.FloorMs) * time.Millisecond
 		if n.floor > paceMax {
 			n.floor = paceMax
 		}
-		n.gap, n.floorAt, n.lastBlock, n.lastStep = n.floor, at, at, at
+		n.gap, n.floorAt, n.lastBlock, n.lastStep = n.floor, now, now, now
 		n.peak = n.floor
 	}
 	p, _ := pacers.LoadOrStore(host, n)
@@ -189,14 +193,19 @@ func pacerFor(host string) *pacer {
 }
 
 // easeLocked shrinks the gap by a fifth for every paceEase that has gone by without a block,
-// down to the floor, and the floor by a tenth for every paceForget.
+// down to the floor, and the floor by a tenth for every paceForget (never below paceRelaxMin once
+// it has been that high).
 func (p *pacer) easeLocked(now time.Time) {
 	hold := paceForget
 	if p.forget > hold {
 		hold = p.forget
 	}
-	for p.floor > paceBase && now.Sub(p.floorAt) >= hold {
-		p.floor = max(p.floor*9/10, paceBase)
+	lowest := paceBase
+	if p.peak >= paceRelaxMin { // the site blocked a pace this slow already: it is not tried again below paceRelaxMin
+		lowest = paceRelaxMin
+	}
+	for p.floor > lowest && now.Sub(p.floorAt) >= hold {
+		p.floor = max(p.floor*9/10, lowest)
 		p.floorAt = p.floorAt.Add(hold)
 	}
 	for p.gap > max(p.floor, paceBase) && now.Sub(p.lastBlock) >= paceEase && now.Sub(p.lastStep) >= paceEase {
