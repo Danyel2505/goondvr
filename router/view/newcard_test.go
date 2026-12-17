@@ -58,16 +58,29 @@ func TestTheOrderInsideEachGroupCanBeChosen(t *testing.T) {
 	}
 }
 
-// The card shows one picture, chosen by itself (live preview while on air, the profile picture otherwise):
-// no buttons to switch, so no second download for the same card.
-func TestACardShowsOnePictureChosenByItself(t *testing.T) {
-	for _, f := range []string{"templates/index.html", "templates/channel_info.html"} {
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
+// Each card shows one picture, but the person chooses which: two buttons (profile picture / live view,
+// which stays on the last frame when the broadcast ends) on the big and the grid cards, none on the tiny
+// collapsed one, and the page handles their clicks.
+func TestEachCardHasTheButtonsToChooseItsPicture(t *testing.T) {
+	card, err := os.ReadFile("templates/channel_info.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile("templates/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(card)
+	collapsed := src[strings.Index(src, `{{ else if eq .ViewMode "collapsed" }}`):]
+	for _, mode := range []string{`data-mode="card"`, `data-mode="live"`} {
+		if n := strings.Count(src, mode); n != 2 {
+			t.Errorf("%s appears %d times in the card, want 2 (expanded and grid)", mode, n)
 		}
-		if strings.Contains(string(src), "img-sw-btn") {
-			t.Errorf("%s still has the buttons that switch the picture", f)
-		}
+	}
+	if strings.Contains(collapsed, "img-sw-btn") {
+		t.Error("the collapsed card is too small for the picture buttons")
+	}
+	if !strings.Contains(string(page), "e.target.closest('.img-sw-btn')") {
+		t.Error("the page must handle the clicks on the picture buttons")
 	}
 }

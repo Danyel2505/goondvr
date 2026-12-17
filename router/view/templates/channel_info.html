@@ -6,6 +6,12 @@
     {{ if or .Live .SummaryCardImage }}
     <div class="img-switcher" data-channel-id="{{ .ChannelID }}" data-username="{{ .Username }}" data-is-live="{{ .Live }}" data-site="{{ .Site }}"{{ if .SummaryCardImage }} data-has-card="1" data-card-ver="{{ .SummaryCardImage }}"{{ end }}>
         <div class="channel-thumb-img"><div class="thumb-layer"></div><div class="thumb-layer"></div></div>
+        {{ if .SummaryCardImage }}
+        <div class="img-switcher-bar">
+            <button type="button" class="img-sw-btn" data-mode="card" title="{{ t $.Lang "Profile photo" }}"><span class="ts-icon is-image-icon"></span></button>
+            <button type="button" class="img-sw-btn" data-mode="live" title="{{ t $.Lang "Live view (when the broadcast ends it stays on the last frame)" }}"><span class="ts-icon is-tower-broadcast-icon"></span></button>
+        </div>
+        {{ end }}
     </div>
     {{ end }}
 </div>
@@ -14,6 +20,12 @@
     {{ if or .Live .SummaryCardImage }}
     <div class="img-switcher grid-img-switcher" data-channel-id="{{ .ChannelID }}" data-username="{{ .Username }}" data-is-live="{{ .Live }}" data-site="{{ .Site }}"{{ if .SummaryCardImage }} data-has-card="1" data-card-ver="{{ .SummaryCardImage }}"{{ end }}>
         <div class="channel-thumb-img"><div class="thumb-layer"></div><div class="thumb-layer"></div></div>
+        {{ if .SummaryCardImage }}
+        <div class="img-switcher-bar">
+            <button type="button" class="img-sw-btn" data-mode="card" title="{{ t $.Lang "Profile photo" }}"><span class="ts-icon is-image-icon"></span></button>
+            <button type="button" class="img-sw-btn" data-mode="live" title="{{ t $.Lang "Live view (when the broadcast ends it stays on the last frame)" }}"><span class="ts-icon is-tower-broadcast-icon"></span></button>
+        </div>
+        {{ end }}
     </div>
     {{ else }}
     <div class="grid-img-switcher" style="background:#111;border-radius:4px 4px 0 0;"></div>

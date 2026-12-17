@@ -62,6 +62,10 @@
             .thumb-layer { position: absolute; inset: 0; background-size: contain; background-position: center; background-repeat: no-repeat; opacity: 0; }
 
             /* Toggle overlay buttons */
+            .img-switcher-bar { position: absolute; bottom: 5px; right: 5px; display: flex; gap: 3px; }
+            .img-sw-btn { background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.18); color: rgba(255,255,255,0.65); border-radius: 4px; padding: 2px 7px; font-size: 11px; cursor: pointer; line-height: 1.6; transition: background 0.15s; }
+            .img-sw-btn:hover { background: rgba(0,0,0,0.8); color: #fff; }
+            .img-sw-btn.is-active { background: rgba(255,255,255,0.18); color: #fff; border-color: rgba(255,255,255,0.45); }
 
             /* Grid / collapsed layout helpers */
             .grid-room-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -288,8 +292,8 @@
                         <option value="seen">{{ t $.Lang "Order: last seen (most recent first)" }}</option>
                     </select>
                 </div>
-                <div class="ts-select is-fluid is-small has-top-spaced-small" title="{{ t $.Lang "Picture of the channels that are not on the air: their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
-                    <select id="offline-thumb-select" aria-label="{{ t $.Lang "Picture of the channels that are not on the air: their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
+                <div class="ts-select is-fluid is-small has-top-spaced-small" title="{{ t $.Lang "Default picture of the channels that are not on the air (a card with its own choice, made with its buttons, keeps it): their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
+                    <select id="offline-thumb-select" aria-label="{{ t $.Lang "Default picture of the channels that are not on the air (a card with its own choice, made with its buttons, keeps it): their profile picture, or the last frame of their broadcast (when the site still has it)" }}">
                         <option value="card">{{ t $.Lang "Not on the air: profile picture" }}</option>
                         <option value="frame">{{ t $.Lang "Not on the air: last frame" }}</option>
                     </select>
@@ -1322,17 +1326,27 @@
                 return (scope || document).querySelectorAll('.view-' + currentView + ' .img-switcher');
             }
 
-            // One picture per card, the cheapest one that is useful: the live preview while the channel
-            // is on the air (straight from the site's image server, renewed only while the card is on
-            // screen), otherwise the profile picture (one download, kept by the browser) or, if the
-            // "last frame" choice is on, the last picture of its broadcast that the site's image server
-            // still has (the profile picture shows when it has none). Showing both at once only doubled the downloads.
+            // One picture per card, the cheapest one that is useful. Each card has two buttons: the profile
+            // picture (one download, kept by the browser) and the live view (straight from the site's image
+            // server, renewed only while the card is on screen; when the broadcast ends it stays on its last
+            // frame, and shows the profile picture only if there is none). The choice of a card is kept per
+            // channel; a card without one shows the live view while on the air and, when not, what the side
+            // panel says (profile picture by default). Showing both at once only doubled the downloads.
             let offlineThumb = readStored('dvr-offline-thumb') === 'frame' ? 'frame' : 'card';
+            // What the person wants to see on a card: 'card' (profile picture) or 'live'.
+            function wantedThumb(switcher) {
+                if (switcher.dataset.hasCard !== '1') return 'live';
+                const own = thumbInfo(switcher.dataset.channelId).own;
+                if (own) return own;
+                return (switcher.dataset.isLive.trim() === 'true' || offlineThumb === 'frame') ? 'live' : 'card';
+            }
+            // What is really drawn and downloaded: the live view of a channel that is off the air and has no
+            // frame (the site had none) is replaced by the profile picture for a while.
             function effectiveThumbMode(switcher) {
+                if (wantedThumb(switcher) === 'card') return 'card';
+                const st = thumbInfo(switcher.dataset.channelId);
                 const isLive = switcher.dataset.isLive.trim() === 'true';
-                if (isLive || switcher.dataset.hasCard !== '1') return 'live';
-                if (offlineThumb !== 'frame') return 'card';
-                return Date.now() - thumbInfo(switcher.dataset.channelId).frameBadAt < FRAME_RETRY_MS ? 'card' : 'live';
+                return (!isLive && !st.live && Date.now() - st.frameBadAt < FRAME_RETRY_MS) ? 'card' : 'live';
             }
 
             // What is known about the previews of each channel. The cards are redrawn
@@ -1341,7 +1355,8 @@
             function thumbInfo(channelID) {
                 let st = thumbState.get(channelID);
                 if (!st) {
-                    st = { live: '', loadedAt: 0, failAt: 0, loading: false, fails: 0, isLive: null, frameBadAt: 0,
+                    st = { live: '', loadedAt: 0, failAt: 0, loading: false, fails: 0, isLive: null, frameBadAt: 0, kept: false,
+                           own: (v => v === 'card' || v === 'live' ? v : '')(readStored('dvr-thumb-' + channelID)),
                            card: { url: '', ok: false, loading: false, fails: 0, retryAt: 0 } };
                     thumbState.set(channelID, st);
                 }
@@ -1424,6 +1439,10 @@
                 const el = switcher.querySelector('.channel-thumb-img');
                 if (!el) return;
                 const mode = effectiveThumbMode(switcher);
+                const wanted = wantedThumb(switcher);
+                switcher.querySelectorAll('.img-sw-btn').forEach(btn => {
+                    btn.classList.toggle('is-active', btn.dataset.mode === wanted);
+                });
                 const channelID = switcher.dataset.channelId;
                 const st = thumbInfo(channelID);
                 const url = CARD_THUMB_URL(channelID, switcher.dataset.cardVer);
@@ -1468,6 +1487,7 @@
                 if (effectiveThumbMode(switcher) === 'live') {
                     if (st.loading) return;
                     const isLive = switcher.dataset.isLive.trim() === 'true';
+                    if (!isLive && st.kept) return; // the broadcast ended (or the frame is already known): the card stays on its last frame
                     const interval = thumbInterval(switcher, isLive);
                     const due = st.fails
                         ? st.failAt + (isLive ? LIVE_RETRY_MS[Math.min(st.fails, LIVE_RETRY_MS.length) - 1] : OFFLINE_REFRESH_MS)
@@ -1480,6 +1500,7 @@
                         + '?' + Math.floor(now / 2000) + (st.fails ? '&r=' + st.fails : '');
                     enqueueThumbLoad(src, channelID).then(() => {
                         st.live = src;
+                        st.kept = true; // a frame that is not going to change once the broadcast is over: it is not downloaded again then
                         st.fails = 0;
                         st.loadedAt = Date.now();
                         repaintChannel(channelID);
@@ -1487,7 +1508,7 @@
                         if (err === THUMB_STALE) return; // it left the screen while it waited: not a failure
                         st.fails++;
                         st.failAt = Date.now();
-                        if (!isLive && switcher.dataset.hasCard === '1') { st.frameBadAt = st.failAt; repaintChannel(channelID); } // the site has no last frame: the profile picture
+                        if (!isLive && !st.live && switcher.dataset.hasCard === '1') { st.frameBadAt = st.failAt; repaintChannel(channelID); } // the site has no last frame: the profile picture
                     }).then(() => { st.loading = false; });
                     if (!isLive && !st.live) ensureCard(switcher, now, st); // the profile picture shows until the frame arrives
                 } else {
@@ -1639,6 +1660,21 @@
                     else ensureThumb(switcher, Date.now());
                 });
             }
+
+            // Click on the profile/live buttons of a card: the choice is kept for that channel.
+            document.body.addEventListener('click', function(e) {
+                const btn = e.target.closest('.img-sw-btn');
+                if (!btn) return;
+                const channelID = btn.closest('.img-switcher').dataset.channelId;
+                const st = thumbInfo(channelID);
+                st.own = btn.dataset.mode === 'card' ? 'card' : 'live';
+                writeStored('dvr-thumb-' + channelID, st.own);
+                if (st.own === 'live') thumbDueNow(st); // asked for it: look for the picture now
+                repaintChannel(channelID);
+                const now = Date.now();
+                document.querySelectorAll('.view-' + currentView + ' .img-switcher[data-channel-id="' + CSS.escape(channelID) + '"]')
+                    .forEach(sw => ensureThumb(sw, now));
+            });
 
             setInterval(tickThumbs, 1000);
             document.addEventListener('visibilitychange', function() { if (!document.hidden) tickThumbs(); });
