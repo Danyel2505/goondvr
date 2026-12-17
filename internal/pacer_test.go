@@ -16,10 +16,10 @@ import (
 
 func shortPace(t *testing.T, base time.Duration) {
 	t.Helper()
-	ob, om, os_, oe, of, ol, or := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin
-	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = base, 8*base, 4*base, 6*base, 40*base, 100*base, 5*base
+	ob, om, os_, oe, of, ol, or, oa := paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin, paceAsleep
+	paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin, paceAsleep = base, 8*base, 4*base, 6*base, 40*base, 100*base, 5*base, 50*base
 	t.Cleanup(func() {
-		paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin = ob, om, os_, oe, of, ol, or
+		paceBase, paceMax, paceStep, paceEase, paceForget, paceLog, paceRelaxMin, paceAsleep = ob, om, os_, oe, of, ol, or, oa
 	})
 }
 
@@ -433,5 +433,24 @@ func TestPaceSummarySaysTheStateOfTheLine(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}
+	}
+}
+
+// A computer that sleeps for hours must not wake up with the floor forgotten.
+func TestASleepOfHoursDoesNotForgetTheFloor(t *testing.T) {
+	shortPace(t, 20*time.Millisecond) // paceAsleep of the test = 1 s, one step of the floor (paceForget) = 800 ms
+	p := newTestPacer()
+	now := time.Now()
+	p.floor, p.gap, p.peak, p.floorAt, p.lastBlock, p.lastStep, p.last = 80*time.Millisecond, 80*time.Millisecond, 80*time.Millisecond, now, now, now, now
+	p.easeLocked(now.Add(10 * time.Hour)) // the first request after ten hours without any
+	if p.floor != 72*time.Millisecond {   // one step for the second that counts, not 100
+		t.Fatalf("after a sleep of hours the floor is %v, want 72ms (the sleep counts for %v only)", p.floor, paceAsleep)
+	}
+	// and a quiet that is not a sleep still relaxes it as before
+	q := newTestPacer()
+	q.floor, q.gap, q.peak, q.floorAt, q.lastBlock, q.lastStep, q.last = 80*time.Millisecond, 80*time.Millisecond, 80*time.Millisecond, now, now, now, now
+	q.easeLocked(now.Add(800 * time.Millisecond))
+	if q.floor != 72*time.Millisecond {
+		t.Fatalf("a normal quiet must still lower the floor: %v", q.floor)
 	}
 }

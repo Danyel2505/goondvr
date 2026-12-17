@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -58,8 +59,16 @@ func writeLocked(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	lastSum[path] = sum
+	files.Add(1)
+	size.Add(uint64(len(data)))
 	return nil
 }
+
+var files, size atomic.Uint64
+
+// Written says how many times WriteFile really wrote a file (the ones it skipped as unchanged do not
+// count) and how many bytes that was, since the program started: the HEALTH line shows it.
+func Written() (n, bytes uint64) { return files.Load(), size.Load() }
 
 // Replace writes path so that a reader (or the next start after a crash) sees
 // either the old file or the new one, never a mix: the data goes to a temporary

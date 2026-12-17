@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sync/atomic"
 	"time"
 
 	"github.com/HeapOfChaos/goondvr/chaturbate"
@@ -382,6 +383,21 @@ func (ch *Channel) handleSegmentForMonitor(runID uint64, b []byte, duration floa
 	return nil
 }
 
+// metaSaveEvery is the shortest time between two writes of the whole channel list that happen only
+// because a title, gender or picture changed: with hundreds of channels each change would rewrite
+// ~200 KB for a text that is asked again at the next check anyway. Any other save, and the
+// shutdown, still writes the current values.
+// shortcut: leading edge only (a change inside the window waits for the next save), upgrade if the cached text must survive a power cut.
+var metaSaveEvery = 30 * time.Minute
+
+var metaSavedAt atomic.Int64 // unix nanoseconds of the last save asked for by noteRoomMeta
+
+func metaSaveDue() bool {
+	now := time.Now().UnixNano()
+	last := metaSavedAt.Load()
+	return now-last >= int64(metaSaveEvery) && metaSavedAt.CompareAndSwap(last, now)
+}
+
 // noteRoomMeta keeps what the site says about the room (title, gender, profile picture) and
 // redraws the card if something changed. Empty values mean "not told" and change nothing.
 func (ch *Channel) noteRoomMeta(title, gender, card string) {
@@ -405,7 +421,9 @@ func (ch *Channel) noteRoomMeta(title, gender, card string) {
 	}
 	ch.stateMu.Unlock()
 	if changed {
-		server.Manager.SaveConfigSoon()
+		if metaSaveDue() {
+			server.Manager.SaveConfigSoon()
+		}
 		if thumbChanged {
 			ch.UpdateThumb()
 		}

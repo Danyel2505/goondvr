@@ -35,13 +35,14 @@ import (
 var (
 	paceBase      = 250 * time.Millisecond // normal gap between two page requests to the same host
 	paceMax       = 4 * time.Second
-	paceRelaxMin  = 3 * time.Second  // after a floor that high, the floor never falls below this (a gap of 2 s, 30 requests a minute, is blocked; 4 s ran for hours without a block)
-	paceStep      = 5 * time.Second  // the gap doubles at most this often
-	paceEase      = 30 * time.Second // and shrinks by a fifth after this long without a block
-	paceForget    = 10 * time.Minute // the floor falls by a tenth after this long without a block
-	paceForgetMax = 4 * time.Hour    // ... which becomes this long at most, after floors that fell were blocked again
-	paceLog       = time.Minute      // the log tells about blocks at most this often
-	paceLowLine   = 4                // optional requests are refused when this many requests (gaps) are already waiting
+	paceRelaxMin  = 3600 * time.Millisecond // after a floor that high, the floor never falls below this (2 s, 30 a minute, and 3 s, 20 a minute, were blocked; 3.6 s and 4 s ran for hours without a block)
+	paceAsleep    = 15 * time.Minute        // a pause longer than this with no request at all is the computer asleep, not a quiet site
+	paceStep      = 5 * time.Second         // the gap doubles at most this often
+	paceEase      = 30 * time.Second        // and shrinks by a fifth after this long without a block
+	paceForget    = 10 * time.Minute        // the floor falls by a tenth after this long without a block
+	paceForgetMax = 4 * time.Hour           // ... which becomes this long at most, after floors that fell were blocked again
+	paceLog       = time.Minute             // the log tells about blocks at most this often
+	paceLowLine   = 4                       // optional requests are refused when this many requests (gaps) are already waiting
 )
 
 // ErrBusy is what an optional request (see Low) gets when the line to the site is long.
@@ -196,6 +197,15 @@ func pacerFor(host string) *pacer {
 // down to the floor, and the floor by a tenth for every paceForget (never below paceRelaxMin once
 // it has been that high).
 func (p *pacer) easeLocked(now time.Time) {
+	// The clock keeps running while Windows sleeps, and the site's limit does not relax meanwhile: a
+	// wake-up after a night used to find the floor "forgotten", go out at a request every 250 ms and
+	// be blocked four times. Only paceAsleep of such a pause counts as quiet.
+	if !p.last.IsZero() {
+		if skip := now.Sub(p.last) - paceAsleep; skip > 0 {
+			p.floorAt, p.lastBlock, p.lastStep = p.floorAt.Add(skip), p.lastBlock.Add(skip), p.lastStep.Add(skip)
+			p.last = p.last.Add(skip) // counted once
+		}
+	}
 	hold := paceForget
 	if p.forget > hold {
 		hold = p.forget

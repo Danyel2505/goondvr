@@ -165,3 +165,17 @@ func TestReadJSONMissingFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestWrittenCountsOnlyWhatWasReallyWritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "list.json")
+	n0, b0 := Written()
+	for _, data := range []string{"abc", "abc", "abcdef"} { // the second one is the same bytes
+		if err := WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, b := Written()
+	if n-n0 != 2 || b-b0 != 9 {
+		t.Fatalf("counted %d files and %d bytes, want 2 and 9", n-n0, b-b0)
+	}
+}

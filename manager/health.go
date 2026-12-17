@@ -7,6 +7,7 @@ import (
 
 	"github.com/HeapOfChaos/goondvr/channel"
 	"github.com/HeapOfChaos/goondvr/internal"
+	"github.com/HeapOfChaos/goondvr/persist"
 )
 
 // The health loop writes to the log file (only) what is needed to tell, afterwards, why the program
@@ -50,9 +51,10 @@ func stalled(last, now time.Time) (time.Duration, bool) {
 
 // What the program had used and written at the last HEALTH line.
 var lastUse struct {
-	at         time.Time
-	cpu        time.Duration
-	wrote, rec uint64
+	at           time.Time
+	cpu          time.Duration
+	wrote, rec   uint64
+	saves, bytes uint64 // files persist wrote, and their size
 }
 
 var startedAt = time.Now()
@@ -85,7 +87,11 @@ func usageText() string {
 		text = fmt.Sprintf(" proc-cpu=%.1f%%-of-one-core writes=%s(recordings %s, other %s)in-%s total-written=%s",
 			100*float64(dCPU)/float64(span), mib(dWrote), mib(dRec), mib(other), span.Round(time.Second), mib(wrote))
 	}
-	lastUse.at, lastUse.cpu, lastUse.wrote, lastUse.rec = now, cpu, wrote, rec
+	saves, size := persist.Written()
+	if span > 0 {
+		text += fmt.Sprintf(" lists-saved=%d(%dKiB)", saves-lastUse.saves, (size-lastUse.bytes)>>10)
+	}
+	lastUse.at, lastUse.cpu, lastUse.wrote, lastUse.rec, lastUse.saves, lastUse.bytes = now, cpu, wrote, rec, saves, size
 	return text
 }
 
