@@ -151,6 +151,7 @@ func (m *Manager) presenceLoop() {
 // (auto.go).
 func (m *Manager) presenceStep(req *internal.Req) time.Duration {
 	wait := m.detectStep(req)
+	m.diskGuard()
 	if m.autoStep() && wait > autoStartGap {
 		wait = autoStartGap // some channels are waiting for their turn to start
 	}

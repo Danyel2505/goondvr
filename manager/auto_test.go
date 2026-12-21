@@ -325,3 +325,38 @@ func TestCardsCarryTheCopyAutoAndSettingsButtons(t *testing.T) {
 		}
 	}
 }
+
+func TestARecordingIsStoppedWhenTheDiskIsAlmostFull(t *testing.T) {
+	dir := t.TempDir()
+	pat := filepath.ToSlash(filepath.Join(dir, "{{.Username}}"))
+	m, _, ch := autoRig(t,
+		&entity.ChannelConfig{Username: "manual", Pattern: pat},
+		&entity.ChannelConfig{Username: "armed", AutoRecord: true, Pattern: pat},
+		&entity.ChannelConfig{Username: "unchecked", AutoRecord: true, AutoNoDiskCheck: true, Pattern: pat},
+		&entity.ChannelConfig{Username: "idle", IsPaused: true, Pattern: pat},
+	)
+	for _, name := range []string{"manual", "armed", "unchecked"} {
+		ch[name].UpdateOnlineStatus(true) // recording
+	}
+	oldEvery := diskGuardEvery
+	diskGuardEvery = 0
+	t.Cleanup(func() { diskGuardEvery = oldEvery })
+
+	server.Config.AutoMinFreeGB = 1 // critical = 1 GiB: a test disk has more free
+	m.diskGuard()
+	if ch["manual"].Paused() || ch["armed"].Paused() {
+		t.Fatal("with room on the disk nothing is stopped")
+	}
+
+	server.Config.AutoMinFreeGB = 1_000_000_000 // 1e9 GB: no disk has a fifth of that free
+	m.diskGuard()
+	if !ch["manual"].Paused() || !ch["armed"].Paused() {
+		t.Fatal("the recordings on a disk that is almost full must be stopped (paused)")
+	}
+	if ch["unchecked"].Paused() {
+		t.Fatal("the channel that turned the free-space condition off is left alone")
+	}
+	if !ch["idle"].Paused() {
+		t.Fatal("a channel that was not recording stays as it was")
+	}
+}
