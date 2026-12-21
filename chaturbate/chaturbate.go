@@ -518,6 +518,16 @@ func FetchPlaylist(ctx context.Context, hlsSource string, resolution, framerate 
 	return playlist, nil
 }
 
+// answerOf says what a video server sent instead of a playlist when it is a few words of text (such as
+// "w3: cache_closed", which the server uses when the stream session is over), for the error to show it.
+func answerOf(body string) string {
+	b := strings.TrimSpace(body)
+	if b == "" || len(b) > 100 || strings.Contains(b, "#EXTM3U") {
+		return ""
+	}
+	return fmt.Sprintf(" (the video server answered %q)", b)
+}
+
 func ParsePlaylist(resp, hlsSource string, resolution, framerate int) (*Playlist, error) {
 	normalized := normalizeM3U8(resp)
 	p, _, err := safeDecodeFrom(strings.NewReader(normalized))
@@ -531,7 +541,7 @@ func ParsePlaylist(resp, hlsSource string, resolution, framerate int) (*Playlist
 			}
 			fmt.Printf("[DEBUG]   Response (first 2000 chars):\n%s\n", resp[:end])
 		}
-		return nil, fmt.Errorf("failed to decode m3u8 playlist: %w", err)
+		return nil, fmt.Errorf("failed to decode m3u8 playlist: %w%s", err, answerOf(resp))
 	}
 
 	if masterPlaylist, ok := p.(*m3u8.MasterPlaylist); ok {
@@ -1064,7 +1074,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 				fmt.Printf("[DEBUG] muxed: video playlist parse failed: %v\n", err)
 			}
 			if consecutiveErrors++; consecutiveErrors >= 5 {
-				return fmt.Errorf("decode video playlist: %w", err)
+				return fmt.Errorf("decode video playlist: %w%s", err, answerOf(videoResp))
 			}
 			if err := sleepCtx(ctx, 2*time.Second); err != nil {
 				return err

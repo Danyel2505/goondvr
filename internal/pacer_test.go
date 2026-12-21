@@ -3,6 +3,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -452,5 +453,72 @@ func TestASleepOfHoursDoesNotForgetTheFloor(t *testing.T) {
 	q.easeLocked(now.Add(800 * time.Millisecond))
 	if q.floor != 72*time.Millisecond {
 		t.Fatalf("a normal quiet must still lower the floor: %v", q.floor)
+	}
+}
+
+// The look at a channel that is on the air jumps the requests already waiting (it is video that is
+// being lost), but the gap after the last request that went out is kept: the pace to the site is the same.
+func TestASoonRequestGoesBeforeTheOnesWaitingButKeepsTheGap(t *testing.T) {
+	shortPace(t, 40*time.Millisecond)
+	p := newTestPacer()
+	var mu sync.Mutex
+	var order []string
+	var at []time.Time
+	var wg sync.WaitGroup
+	run := func(name string, ctx context.Context) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if p.wait(ctx, "h") == nil {
+				mu.Lock()
+				order, at = append(order, name), append(at, time.Now())
+				mu.Unlock()
+			}
+		}()
+	}
+	for i := 0; i < 6; i++ {
+		run(fmt.Sprintf("q%d", i), context.Background())
+		time.Sleep(time.Millisecond) // arrive in order
+	}
+	time.Sleep(60 * time.Millisecond) // the first two are out
+	run("soon", Soon(context.Background()))
+	wg.Wait()
+
+	pos := -1
+	for i, n := range order {
+		if n == "soon" {
+			pos = i
+		}
+	}
+	if pos < 0 || pos > 3 {
+		t.Fatalf("the soon request went out in position %d of %v, want among the first four", pos, order)
+	}
+	for i := 1; i < len(at); i++ {
+		if d := at[i].Sub(at[i-1]); d < 30*time.Millisecond {
+			t.Fatalf("requests %d and %d went out %s apart, the gap is 40ms (%v)", i-1, i, d, order)
+		}
+	}
+}
+
+func TestASoonRequestThatGivesUpDoesNotHoldTheOthersBack(t *testing.T) {
+	shortPace(t, 30*time.Millisecond)
+	p := newTestPacer()
+	for i := 0; i < 3; i++ {
+		_ = p.wait(context.Background(), "h")
+	}
+	ctx, cancel := context.WithCancel(Soon(context.Background()))
+	cancel()
+	if err := p.wait(ctx, "h"); err == nil {
+		t.Fatal("a cancelled request must not be served")
+	}
+	p.mu.Lock()
+	n := p.soon
+	p.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d soon requests are still counted as waiting", n)
+	}
+	start := time.Now()
+	if err := p.wait(context.Background(), "h"); err != nil || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("the next request was held back: %v after %s", err, time.Since(start))
 	}
 }

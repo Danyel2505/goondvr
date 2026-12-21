@@ -27,7 +27,10 @@ import (
 // paceForgetMax): a site that keeps blocking the same pace is not asked about it every half hour. The starting gap is cautious (4 requests a second at most) because the
 // first block is the one that costs: a channel waits for its retry and the site gets stricter.
 // A request that is urgent (a channel that has just been added, the lists of the presence
-// engine) does not wait in the line, but it still takes a slot. One that is optional (the
+// engine) does not wait in the line, but it still takes a slot. One that is "soon" (the look at a
+// channel that is on the air, to start or to resume its recording: every second of waiting is
+// video that is lost) goes before the ones already waiting, but it keeps the gap after the last
+// request that went out, so the pace to the site does not change. One that is optional (the
 // look at a channel nobody asked to record) is not made at all while the line is long, so
 // that it never delays the ones that are.
 //
@@ -42,6 +45,7 @@ var (
 	paceForget    = 10 * time.Minute        // the floor falls by a tenth after this long without a block
 	paceForgetMax = 4 * time.Hour           // ... which becomes this long at most, after floors that fell were blocked again
 	paceLog       = time.Minute             // the log tells about blocks at most this often
+	paceSoonPoll  = 10 * time.Millisecond   // how often a request that let a soon one go first looks again
 	paceLowLine   = 4                       // optional requests are refused when this many requests (gaps) are already waiting
 )
 
@@ -61,6 +65,14 @@ func UrgentFor(ctx context.Context, n int32) context.Context {
 	left.Store(n)
 	return context.WithValue(ctx, urgentKey{}, left)
 }
+
+type soonKey struct{}
+
+// Soon marks the requests made with ctx as the ones to serve before the others in line (see above).
+func Soon(ctx context.Context) context.Context { return context.WithValue(ctx, soonKey{}, true) }
+
+// IsSoon reports whether ctx was marked with Soon.
+func IsSoon(ctx context.Context) bool { return ctx.Value(soonKey{}) != nil }
 
 type lowKey struct{}
 
@@ -131,6 +143,7 @@ type pacer struct {
 	floor     time.Duration // the gap does not shrink below this while the last block is recent
 	peak      time.Duration // the highest floor there has been
 	forget    time.Duration // how long without a block before the floor falls a tenth (0 = paceForget)
+	soon      int           // requests that are soon waiting for their turn: the others let them go first
 	floorAt   time.Time     // since when the floor stands (it falls by a tenth every paceForget)
 	lastBlock time.Time     // last time a block came back
 	lastStep  time.Time     // last time the gap changed
@@ -237,14 +250,25 @@ func (p *pacer) wait(ctx context.Context, host string) error {
 		p.mu.Unlock()
 		return ErrBusy
 	}
+	soon := !urgent && IsSoon(ctx)
 	slot := p.next
-	if slot.Before(now) || urgent {
+	if slot.Before(now) || urgent || soon {
 		slot = now
 	}
 	if after := slot.Add(p.gap); after.After(p.next) {
 		p.next = after
 	}
+	if soon {
+		p.soon++
+	}
 	p.mu.Unlock()
+	leave := func() { // a soon request that gives up stops holding the others back
+		if soon {
+			p.mu.Lock()
+			p.soon--
+			p.mu.Unlock()
+		}
+	}
 
 	for d := slot.Sub(now); ; {
 		if d > 0 {
@@ -253,22 +277,27 @@ func (p *pacer) wait(ctx context.Context, host string) error {
 			case <-t.C:
 			case <-ctx.Done():
 				t.Stop()
+				leave()
 				return ctx.Err()
 			}
 		} else if err := ctx.Err(); err != nil {
+			leave()
 			return err
 		}
 		p.mu.Lock()
 		now = time.Now()
 		p.easeLocked(now)
 		ready := p.last.Add(p.gap)
-		if urgent || !now.Before(ready) {
+		if urgent || (!now.Before(ready) && (soon || p.soon == 0)) {
 			p.last = now
 			p.startedLocked(now)
+			if soon {
+				p.soon--
+			}
 			p.mu.Unlock()
 			return nil
 		}
-		d = ready.Sub(now)
+		d = max(ready.Sub(now), paceSoonPoll) // the turn is free but a soon request is waiting for it: look again shortly
 		p.mu.Unlock()
 	}
 }

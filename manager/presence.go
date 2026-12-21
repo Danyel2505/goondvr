@@ -233,10 +233,11 @@ func (m *Manager) sweepList(src site.OnlineListSource, siteName string, chans []
 	ctx, cancel := context.WithTimeout(internal.Urgent(context.Background()), listTimeout) // a few requests that tell the state of every channel: not worth waiting in line
 	found, err := src.ListOnline(ctx, req, want)
 	cancel()
-	internal.Diag("LIST %s: asked about %d channels, %d are on the air in the list, error: %v", siteName, len(want), len(found), err)
-
 	e.mu.Lock()
 	ls := e.listFor(siteName)
+	if !(ls.unconfigured && errors.Is(err, site.ErrListNotConfigured)) { // "not configured" again and again fills the log with nothing new
+		internal.Diag("LIST %s: asked about %d channels, %d are on the air in the list, error: %v", siteName, len(want), len(found), err)
+	}
 	switch {
 	case err == nil:
 		ls.lastOK, ls.lastErr, ls.backoff, ls.unconfigured = time.Now(), "", 0, false

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -127,6 +128,8 @@ func (ch *Channel) Monitor(runID uint64) {
 				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
 			} else if video {
 				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show. Chaturbate's video servers refuse programs that are not a browser (other tools report the same); cookies, User-Agent and IPv4/IPv6 do not change it. The log file keeps the evidence. Trying again in %d min(s)%s", server.Config.Interval, explain)
+			} else if refused && videoSessionLost(internal.Detail(err)) {
+				ch.Info("the video server dropped the stream session (%s): the broadcaster restarted or the server is unstable; it is not a private show or a cookie problem. Trying again in %d min(s)", videoAnswer(internal.Detail(err)), server.Config.Interval)
 			} else if refused {
 				ch.Info("the site refused the request (HTTP 403), it is not a private show: try cookies and the browser's User-Agent (Settings > Cookies), trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
@@ -208,7 +211,11 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 	ch.fileMu.Unlock()
 	ch.detectClearSegments() // segments of an earlier stream do not belong to the new init segment
 
-	streamInfo, err := s.FetchStream(ctx, req, ch.Config.Username)
+	look := ctx
+	if ch.IsAvailable() { // on the air (or recording a moment ago): the wait in line is video that is lost
+		look = internal.Soon(ctx)
+	}
+	streamInfo, err := s.FetchStream(look, req, ch.Config.Username)
 
 	// Update static metadata whenever the site API returns it, even if the room
 	// is currently offline/private/hidden.
@@ -472,4 +479,20 @@ func cfRetryDelay(n int, interval time.Duration) time.Duration {
 		d *= 2
 	}
 	return min(d, max(interval, 30*time.Second))
+}
+
+// The video servers answer a stream they no longer have with a short text, "w3: session_missed" and the like.
+var sessionLost = []string{"w3: session_missed", "w3: stream_missed", "w3: cache_closed", "w3: cache_expired"}
+
+// videoSessionLost tells whether the detail of a 403 says that the server lost the stream session.
+func videoSessionLost(detail string) bool { return videoAnswer(detail) != "" }
+
+// videoAnswer is the text the video server gave ("" if it was none of sessionLost).
+func videoAnswer(detail string) string {
+	for _, w := range sessionLost {
+		if strings.Contains(detail, w) {
+			return w
+		}
+	}
+	return ""
 }
