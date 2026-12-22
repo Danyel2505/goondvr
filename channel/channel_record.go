@@ -61,6 +61,20 @@ func (ch *Channel) Monitor(runID uint64) {
 	needStreamedAt := ch.StreamedAt == 0
 	ch.stateMu.RUnlock()
 
+	// offlineSince is when the current run of "offline" answers began; with the last time the
+	// channel was on the air it tells how long the channel has been off (offlineDelay).
+	var offlineSince time.Time
+	offlineFor := func() time.Duration {
+		since := offlineSince
+		if seen := ch.lastSeenAt(); seen.After(since) {
+			since = seen
+		}
+		if since.IsZero() {
+			return 0
+		}
+		return time.Since(since)
+	}
+
 	var err error
 	for {
 		if err = ctx.Err(); err != nil {
@@ -69,6 +83,9 @@ func (ch *Channel) Monitor(runID uint64) {
 
 		pipeline := func() error {
 			err := ch.RecordStream(ctx, runID, s, req)
+			if err == nil {
+				offlineSince = time.Time{} // it was recorded: the next "offline" starts a new run
+			}
 			if needStreamedAt {
 				needStreamedAt = false
 				go ch.seedStreamedAt(ctx, s, req, justAdded)
@@ -125,7 +142,16 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 
 			if errors.Is(err, internal.ErrChannelOffline) {
-				ch.Info("channel is offline, try again in %d min(s)%s", server.Config.Interval, explain)
+				if offlineSince.IsZero() {
+					offlineSince = time.Now()
+				}
+			} else if isExpectedOffline(err) {
+				offlineSince = time.Time{} // private, hidden...: not the same run of "offline" any more
+			}
+
+			if errors.Is(err, internal.ErrChannelOffline) {
+				wait := offlineDelay(time.Duration(server.Config.Interval)*time.Minute, offlineFor())
+				ch.Info("channel is offline, try again in %d min(s)%s", int(wait/time.Minute), explain)
 			} else if video {
 				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show. Chaturbate's video servers refuse programs that are not a browser (other tools report the same); cookies, User-Agent and IPv4/IPv6 do not change it. The log file keeps the evidence. Trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if refused && videoSessionLost(internal.Detail(err)) {
@@ -174,6 +200,8 @@ func (ch *Channel) Monitor(runID uint64) {
 				base := time.Duration(server.Config.Interval) * time.Minute
 				if errors.Is(err, internal.ErrChannelNotFound) || errors.Is(err, internal.ErrRoomPasswordRequired) {
 					base = notFoundDelay(base) // neither changes in a minute: do not take the place of the channels that may be on the air
+				} else if errors.Is(err, internal.ErrChannelOffline) {
+					base = offlineDelay(base, offlineFor())
 				}
 				jitter := time.Duration(rand.Int63n(int64(base/5))) - base/10 // ±10% of interval
 				return base + jitter
@@ -436,6 +464,31 @@ func (ch *Channel) noteRoomMeta(title, gender, card string) {
 		}
 		ch.UpdateNow()
 	}
+}
+
+// offlineDelay is how long a channel that keeps answering "offline" waits before asking again:
+// one interval at first, two once it has been off the air for 20 minutes, three after two hours.
+// Every channel asks the same site through one line (about 16 requests a minute); a night with a
+// dozen channels left resumed after their broadcast took half of it, and the probes of the paused
+// ones fell to a third.
+func offlineDelay(interval, offlineFor time.Duration) time.Duration {
+	switch {
+	case offlineFor >= 2*time.Hour:
+		return 3 * interval
+	case offlineFor >= 20*time.Minute:
+		return 2 * interval
+	}
+	return interval
+}
+
+// lastSeenAt is when the channel was last on the air (zero = never seen).
+func (ch *Channel) lastSeenAt() time.Time {
+	ch.stateMu.RLock()
+	defer ch.stateMu.RUnlock()
+	if ch.LastSeen == 0 {
+		return time.Time{}
+	}
+	return time.Unix(ch.LastSeen, 0)
 }
 
 // notFoundDelay is how long a channel the site does not know waits to be looked for again: a
