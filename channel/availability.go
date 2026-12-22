@@ -93,6 +93,9 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 		if errors.Is(err, internal.ErrNotFound) {
 			ch.NoteNotFound()
 		}
+		if errors.Is(err, internal.ErrChannelNotFound) && ch.Paused() && !ch.Online() {
+			ch.setCheckNote(internal.Detail(err))
+		}
 		if errors.Is(err, internal.ErrChannelNotFound) && ch.Paused() && !ch.Online() && ch.setCheck(checkNotFound) {
 			ch.UpdateNow() // the LED
 		}

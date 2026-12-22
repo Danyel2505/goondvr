@@ -143,3 +143,27 @@ func TestAMissingPausedChannelComesUpLessOftenForProbing(t *testing.T) {
 		t.Fatal("never probed stays first in line")
 	}
 }
+
+// The card says why the site does not know a channel when the site's own words say so.
+func TestTheCardSaysWhyTheSiteDoesNotKnowTheChannel(t *testing.T) {
+	for note, want := range map[string]string{
+		"This room has been banned.":   "banned",
+		"Room is deleted":              "deleted",
+		"":                             "",
+		"Not available to your region": "",
+	} {
+		if got := checkBadge(note); got != want {
+			t.Errorf("checkBadge(%q) = %q, want %q", note, got, want)
+		}
+	}
+	ch := newTestChannel(t, &fakeUI{pushes: map[string]int{}}, time.Millisecond)
+	ch.setCheckNote("This room has been banned.")
+	ch.setCheck(checkNotFound)
+	if i := ch.ExportInfo(); i.Check != "notfound" || i.CheckBadge != "banned" || i.CheckNote != "This room has been banned." {
+		t.Fatalf("export: %q %q %q", i.Check, i.CheckBadge, i.CheckNote)
+	}
+	ch.setCheck(checkOffline) // the site knows the channel again: the old words go away
+	if i := ch.ExportInfo(); i.CheckNote != "" || i.CheckBadge != "" {
+		t.Fatalf("the note outlived the answer: %q %q", i.CheckNote, i.CheckBadge)
+	}
+}

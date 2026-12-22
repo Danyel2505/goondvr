@@ -2,6 +2,7 @@ package channel
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/HeapOfChaos/goondvr/internal"
 )
@@ -42,11 +43,34 @@ func (c checkState) String() string {
 // setCheckLocked stores what the last look found and reports whether that changed it. It
 // does not publish anything. Callers hold stateMu.
 func (ch *Channel) setCheckLocked(c checkState) bool {
+	if c != checkNotFound {
+		ch.checkNote = "" // the site's words belong to a "not found" answer only
+	}
 	if ch.check == c {
 		return false
 	}
 	ch.check = c
 	return true
+}
+
+// setCheckNote keeps what the site said with a "not found" answer ("This room has been banned."), for
+// the card; call it before setCheck(checkNotFound).
+func (ch *Channel) setCheckNote(note string) {
+	ch.stateMu.Lock()
+	ch.checkNote = note
+	ch.stateMu.Unlock()
+}
+
+// checkBadge names why the site does not know the channel, when its own words say so ("" = unknown).
+func checkBadge(note string) string {
+	n := strings.ToLower(note)
+	switch {
+	case strings.Contains(n, "banned"):
+		return "banned"
+	case strings.Contains(n, "deleted"):
+		return "deleted"
+	}
+	return ""
 }
 
 func (ch *Channel) setCheck(c checkState) bool {

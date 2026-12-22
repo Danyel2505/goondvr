@@ -116,6 +116,9 @@ func (ch *Channel) Monitor(runID uint64) {
 				ch.setAvailable(false)
 			}
 			if c, ok := checkFromError(err); ok {
+				if c == checkNotFound {
+					ch.setCheckNote(internal.Detail(err))
+				}
 				ch.setCheck(c) // published by the update below
 			}
 			ch.UpdateOnlineStatus(false)
@@ -148,6 +151,8 @@ func (ch *Channel) Monitor(runID uint64) {
 				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show. Chaturbate's video servers refuse programs that are not a browser (other tools report the same); cookies, User-Agent and IPv4/IPv6 do not change it. The log file keeps the evidence. Trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if refused && videoSessionLost(internal.Detail(err)) {
 				ch.Info("the video server dropped the stream session (%s): the broadcaster restarted or the server is unstable; it is not a private show or a cookie problem. Trying again in %d min(s)", videoAnswer(internal.Detail(err)), server.Config.Interval)
+			} else if refused && strings.Contains(internal.Detail(err), viewerRestricted) {
+				ch.Info("the video server says this viewer may not watch the stream (%s): the broadcaster or the site limits who can; it is not a private show, and cookies or the User-Agent do not change it. It may pass; trying again in %d min(s)", viewerRestricted, server.Config.Interval)
 			} else if refused {
 				ch.Info("the site refused the request (HTTP 403), it is not a private show: try cookies and the browser's User-Agent (Settings > Cookies), trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if errors.Is(err, internal.ErrPrivateStream) {
@@ -586,11 +591,17 @@ var sessionLost = []string{"w3: session_missed", "w3: stream_missed", "w3: cache
 func videoSessionLost(detail string) bool { return videoAnswer(detail) != "" }
 
 // videoAnswer is the text the video server gave ("" if it was none of sessionLost).
-func videoAnswer(detail string) string {
-	for _, w := range sessionLost {
+func videoAnswer(detail string) string { return answerIn(detail, sessionLost) }
+
+func answerIn(detail string, words []string) string {
+	for _, w := range words {
 		if strings.Contains(detail, w) {
 			return w
 		}
 	}
 	return ""
 }
+
+// viewerRestricted is what the video server answers to a viewer it will not serve: the broadcaster or the
+// site limits who may watch. It comes and goes for some channels, so they are asked again as usual.
+const viewerRestricted = "w3: viewer_restricted"
