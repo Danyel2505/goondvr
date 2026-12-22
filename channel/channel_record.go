@@ -61,19 +61,8 @@ func (ch *Channel) Monitor(runID uint64) {
 	needStreamedAt := ch.StreamedAt == 0
 	ch.stateMu.RUnlock()
 
-	// offlineSince is when the current run of "offline" answers began; with the last time the
-	// channel was on the air it tells how long the channel has been off (offlineDelay).
+	// offlineSince is when the current run of "offline" answers began (see offlineWait).
 	var offlineSince time.Time
-	offlineFor := func() time.Duration {
-		since := offlineSince
-		if seen := ch.lastSeenAt(); seen.After(since) {
-			since = seen
-		}
-		if since.IsZero() {
-			return 0
-		}
-		return time.Since(since)
-	}
 
 	var err error
 	for {
@@ -150,8 +139,11 @@ func (ch *Channel) Monitor(runID uint64) {
 			}
 
 			if errors.Is(err, internal.ErrChannelOffline) {
-				wait := offlineDelay(time.Duration(server.Config.Interval)*time.Minute, offlineFor())
-				ch.Info("channel is offline, try again in %d min(s)%s", int(wait/time.Minute), explain)
+				if wait := ch.offlineWait(time.Duration(server.Config.Interval)*time.Minute, offlineSince); wait < time.Minute {
+					ch.Info("channel is offline, try again in %d s%s", int(wait/time.Second), explain)
+				} else {
+					ch.Info("channel is offline, try again in %d min(s)%s", int(wait/time.Minute), explain)
+				}
 			} else if video {
 				ch.Info("the video server refused the playlist (HTTP 403) although the site says the channel is on the air: it is not a private show. Chaturbate's video servers refuse programs that are not a browser (other tools report the same); cookies, User-Agent and IPv4/IPv6 do not change it. The log file keeps the evidence. Trying again in %d min(s)%s", server.Config.Interval, explain)
 			} else if refused && videoSessionLost(internal.Detail(err)) {
@@ -201,7 +193,7 @@ func (ch *Channel) Monitor(runID uint64) {
 				if errors.Is(err, internal.ErrChannelNotFound) || errors.Is(err, internal.ErrRoomPasswordRequired) {
 					base = notFoundDelay(base) // neither changes in a minute: do not take the place of the channels that may be on the air
 				} else if errors.Is(err, internal.ErrChannelOffline) {
-					base = offlineDelay(base, offlineFor())
+					base = ch.offlineWait(base, offlineSince)
 				}
 				jitter := time.Duration(rand.Int63n(int64(base/5))) - base/10 // ±10% of interval
 				return base + jitter
@@ -466,19 +458,72 @@ func (ch *Channel) noteRoomMeta(title, gender, card string) {
 	}
 }
 
-// offlineDelay is how long a channel that keeps answering "offline" waits before asking again:
-// one interval at first, two once it has been off the air for 20 minutes, three after two hours.
-// Every channel asks the same site through one line (about 16 requests a minute); a night with a
-// dozen channels left resumed after their broadcast took half of it, and the probes of the paused
-// ones fell to a third.
-func offlineDelay(interval, offlineFor time.Duration) time.Duration {
+// quickLookWindow and quickLookEvery: a channel that was on the air a moment ago has most likely
+// dropped for a moment (the broadcaster reconnects, a pause), so for these minutes it asks again
+// every few seconds instead of every interval; half of the returns seen in a day's log came
+// within three minutes, and each second waited is video lost.
+const (
+	quickLookWindow     = 3 * time.Minute
+	quickLookEvery      = 15 * time.Second
+	quickLookEpisodeGap = 10 * time.Minute // a channel that drops again and again gets them once per this
+)
+
+// quickLookAllowed says whether the quick looks after the broadcast that ended at seen may go on. The
+// first call after a broadcast starts them, unless the channel had a set less than quickLookEpisodeGap
+// ago: a channel that comes and goes every couple of minutes (the video servers failing) would
+// otherwise ask four times a minute and take the line from the others.
+func (ch *Channel) quickLookAllowed(seen time.Time) bool {
+	ch.stateMu.Lock()
+	defer ch.stateMu.Unlock()
+	if ch.quickFor == seen.Unix() {
+		return true
+	}
+	if time.Since(ch.quickAt) < quickLookEpisodeGap {
+		return false
+	}
+	ch.quickFor, ch.quickAt = seen.Unix(), time.Now()
+	return true
+}
+
+// offlineDelay is how long a channel that answers "offline" waits before asking again: a few
+// seconds right after it was on the air (quickLookWindow), then one interval, two once it has been
+// off the air for 20 minutes, three after two hours. Every channel asks the same site through one
+// line (about 16 requests a minute); a night with a dozen channels left resumed after their
+// broadcast took half of it, and the probes of the paused ones fell to a third.
+// offlineFor counts from the last broadcast or from when the channel began asking, sinceSeen only
+// from the last broadcast.
+func offlineDelay(interval, offlineFor, sinceSeen time.Duration) time.Duration {
 	switch {
+	case sinceSeen < quickLookWindow && interval > quickLookEvery:
+		return quickLookEvery
 	case offlineFor >= 2*time.Hour:
 		return 3 * interval
 	case offlineFor >= 20*time.Minute:
 		return 2 * interval
 	}
 	return interval
+}
+
+// offlineWait is offlineDelay for this channel: how long it has been off the air counts from the
+// last broadcast or from offlineSince (when it began asking), whichever is later.
+func (ch *Channel) offlineWait(interval time.Duration, offlineSince time.Time) time.Duration {
+	seen := ch.lastSeenAt()
+	since := offlineSince
+	if seen.After(since) {
+		since = seen
+	}
+	var offFor time.Duration
+	if !since.IsZero() {
+		offFor = time.Since(since)
+	}
+	sinceSeen := time.Duration(1 << 62) // never seen on the air
+	if !seen.IsZero() {
+		sinceSeen = time.Since(seen)
+	}
+	if sinceSeen < quickLookWindow && !ch.quickLookAllowed(seen) {
+		sinceSeen = quickLookWindow // no quick looks this time
+	}
+	return offlineDelay(interval, offFor, sinceSeen)
 }
 
 // lastSeenAt is when the channel was last on the air (zero = never seen).

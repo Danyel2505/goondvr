@@ -70,10 +70,12 @@ type Channel struct {
 	lastRename          atomic.Int64
 	notFound            atomic.Bool
 	StreamedAt          int64
-	LastSeen            int64   // unix time it was last seen on air; stateMu, mirrored in Config.LastSeen
-	Duration            float64 // Seconds
-	Filesize            int     // Bytes
-	TotalDiskUsageBytes int64   // Total bytes across all recordings for this channel
+	LastSeen            int64     // unix time it was last seen on air; stateMu, mirrored in Config.LastSeen
+	quickFor            int64     // LastSeen of the broadcast whose quick looks are under way (see quickLookAllowed); stateMu
+	quickAt             time.Time // when those quick looks began; stateMu
+	Duration            float64   // Seconds
+	Filesize            int       // Bytes
+	TotalDiskUsageBytes int64     // Total bytes across all recordings for this channel
 	Sequence            int
 	FileExt             string // ".ts" or ".mp4", set per-stream
 	RoomTitle           string
