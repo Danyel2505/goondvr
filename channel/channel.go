@@ -60,9 +60,11 @@ type Channel struct {
 	IsOnline bool
 	// Available is true while the channel is broadcasting in public, recorded
 	// or not (see availability.go). Guarded by stateMu like IsOnline.
-	Available bool
-	check     checkState // what the last look at the channel found (stateMu)
-	checkNote string     // what the site said with a "not found" answer (stateMu)
+	Available   bool
+	check       checkState // what the last look at the channel found (stateMu)
+	checkNote   string     // what the site said with a "not found" answer (stateMu)
+	onlineSince time.Time  // when the current recording run began (stateMu)
+	hoursSaid   int        // how many of recordingMilestones the page has been told for this run (stateMu)
 	// lastProbe is when the availability of a paused channel was last asked
 	// for (unix nanoseconds, 0 = never).
 	lastProbe atomic.Int64
@@ -415,6 +417,7 @@ func (ch *Channel) Pause() {
 
 	ch.UpdateNow()
 	ch.Info("channel paused")
+	internal.Note("pause", ch.Config.Site, ch.Config.Username, "")
 }
 
 // Stop stops the channel and cancels the context.
@@ -476,6 +479,9 @@ func (ch *Channel) Resume(startSeq int) {
 		}
 		ch.UpdateNow()
 		ch.Info("channel resumed")
+		if startSeq == 0 { // not the program starting: that is not news
+			internal.Note("resume", ch.Config.Site, ch.Config.Username, "")
+		}
 		ch.Monitor(runID)
 	}()
 }
@@ -502,9 +508,13 @@ func (ch *Channel) UpdateOnlineStatus(isOnline bool) {
 	ch.stateMu.Lock()
 	wasOnline := ch.IsOnline
 	ch.IsOnline = isOnline
+	since := ch.onlineSince
 	if isOnline {
 		ch.Available = true // it is being recorded, so it is on air
 		ch.markSeenLocked()
+		if !wasOnline {
+			ch.onlineSince, ch.hoursSaid = time.Now(), 0
+		}
 	} else {
 		ch.NumViewers = 0
 		if wasOnline {
@@ -512,7 +522,11 @@ func (ch *Channel) UpdateOnlineStatus(isOnline bool) {
 		}
 	}
 	ch.stateMu.Unlock()
+	if !wasOnline && isOnline {
+		internal.Note("rec", ch.Config.Site, ch.Config.Username, "")
+	}
 	if wasOnline && !isOnline {
+		internal.Note("recend", ch.Config.Site, ch.Config.Username, internal.FormatDuration(time.Since(since).Seconds()))
 		ch.saveSoon()
 	}
 	ch.UpdateThumb()
@@ -581,6 +595,7 @@ func (ch *Channel) finishMonitor() {
 	if shouldRestart {
 		ch.UpdateNow()
 		ch.Info("channel resumed")
+		internal.Note("resume", ch.Config.Site, ch.Config.Username, "")
 		go ch.Monitor(runID)
 	}
 }

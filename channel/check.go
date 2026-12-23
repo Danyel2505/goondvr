@@ -3,6 +3,7 @@ package channel
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/HeapOfChaos/goondvr/internal"
 )
@@ -49,8 +50,31 @@ func (ch *Channel) setCheckLocked(c checkState) bool {
 	if ch.check == c {
 		return false
 	}
+	was := ch.check
 	ch.check = c
+	if was != checkPending { // the first look after the program starts only finds out; it is not news
+		ch.noteCheckLocked(c)
+	}
 	return true
+}
+
+// noteCheckLocked puts in the event list what the look at the channel found, when it is worth a line.
+func (ch *Channel) noteCheckLocked(c checkState) {
+	site, user := ch.Config.Site, ch.Config.Username
+	switch c {
+	case checkPrivate:
+		internal.NoteEvery(10*time.Minute, "private", site, user, "")
+	case checkPassword:
+		internal.Note("password", site, user, "")
+	case checkBlocked:
+		internal.NoteEvery(10*time.Minute, "blocked", site, user, "")
+	case checkNotFound:
+		kind := checkBadge(ch.checkNote)
+		if kind == "" {
+			kind = "notfound"
+		}
+		internal.Note(kind, site, user, "")
+	}
 }
 
 // setCheckNote keeps what the site said with a "not found" answer ("This room has been banned."), for

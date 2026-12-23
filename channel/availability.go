@@ -135,6 +135,7 @@ func (ch *Channel) ProbeAvailability(ctx context.Context, req *internal.Req) err
 	ch.stateMu.Unlock()
 
 	if changed {
+		ch.noteAir(av.Live)
 		ch.UpdateThumb() // the card switches between the profile photo and the live preview
 		ch.UpdateNow()
 	} else if checkChanged {
@@ -192,6 +193,7 @@ func (ch *Channel) ApplyPresence(p *site.Presence) (airChanged, tagsChanged bool
 	}
 
 	if airChanged {
+		ch.noteAir(live)
 		ch.UpdateThumb() // the card switches between the profile photo and the live preview
 		ch.UpdateNow()
 	} else if checkChanged {

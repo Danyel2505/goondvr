@@ -2,10 +2,12 @@ package manager
 
 import (
 	"log"
+	"strconv"
 	"sync/atomic"
 	"time"
 
 	"github.com/HeapOfChaos/goondvr/channel"
+	"github.com/HeapOfChaos/goondvr/internal"
 	"github.com/HeapOfChaos/goondvr/server"
 )
 
@@ -77,6 +79,7 @@ func (m *Manager) diskGuard() {
 	}
 	if stopped > 0 {
 		log.Printf("WARN  the disk is almost full: %d recording(s) stopped", stopped)
+		internal.Note("disk", "", "", strconv.Itoa(stopped))
 		m.SaveConfigSoon()
 	}
 }
