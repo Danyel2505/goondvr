@@ -102,6 +102,34 @@
                 #side-panel.is-open { display: block; }
             }
 
+            /* Events: a column on the right where the screen has room, a drawer from the top bar where it has not */
+            #events-panel { flex: 0 0 300px; width: 300px; position: sticky; top: var(--topbar-h, 96px); align-self: flex-start;
+                            height: calc(100vh - var(--topbar-h, 96px) - 12px); margin-top: 2.5rem; display: flex; flex-direction: column; }
+            #events-btn { display: none; }
+            @media (max-width: 1740px) {
+                #events-btn { display: inline-flex; }
+                #events-panel { display: none; position: fixed; right: 8px; top: calc(var(--topbar-h, 96px) + 6px); width: min(360px, calc(100vw - 16px));
+                                height: min(70vh, 560px); margin: 0; z-index: 60; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
+                #events-panel.is-open { display: flex; }
+            }
+            #events-box { display: flex; flex-direction: column; min-height: 0; height: 100%; border-radius: 6px; }
+            #events-head { display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
+            #events-head .ts-select { flex: 1; min-width: 0; }
+            #events-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin-top: 0.6rem; }
+            .ev { display: grid; grid-template-columns: 0.55rem 1fr; gap: 0 0.5rem; padding: 0.35rem 0.1rem; border-bottom: 1px solid rgba(128,128,128,0.18); line-height: 1.35; }
+            .ev-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; margin-top: 0.3rem; background: #8b949e; }
+            .ev[data-g="rec"] .ev-dot { background: #e0525e; }
+            .ev[data-g="air"] .ev-dot { background: #3fb950; }
+            .ev[data-g="pause"] .ev-dot { background: #d29922; }
+            .ev[data-g="issue"] .ev-dot { background: #f0883e; }
+            .ev-t { font-size: 0.74rem; opacity: 0.65; font-variant-numeric: tabular-nums; }
+            .ev-x { font-size: 0.85rem; overflow-wrap: anywhere; }
+            .ev-u { font-weight: 600; cursor: pointer; }
+            .ev-u:hover { text-decoration: underline; }
+            #events-list[data-filter="rec"] .ev:not([data-g="rec"]), #events-list[data-filter="air"] .ev:not([data-g="air"]),
+            #events-list[data-filter="pause"] .ev:not([data-g="pause"]), #events-list[data-filter="issue"] .ev:not([data-g="issue"]) { display: none; }
+            #events-empty { text-align: center; opacity: 0.6; padding: 1.2rem 0.4rem; font-size: 0.85rem; }
+
             /* Top bar: sticky, opaque (the colour of the page is copied by the script), never changes height while scrolling */
             #top-bar { position: sticky; top: 0; z-index: 50; background: var(--page-bg, #1b1b1b); padding: 0.55rem 0 0.5rem; margin-top: 0.5rem;
                        box-shadow: 0 1px 0 rgba(128,128,128,0.28); }
@@ -204,6 +232,10 @@
                             <option value="es"{{ if eq .Lang "es" }} selected{{ end }}>Español</option>
                         </select>
                     </div>
+                    <button id="events-btn" class="ts-button is-small is-start-icon is-outlined" type="button" title="{{ t $.Lang "What has happened to the channels (kept in memory: it is lost when the program closes)" }}">
+                        <span class="ts-icon is-clock-rotate-left-icon"></span>
+                        {{ t $.Lang "Events" }}
+                    </button>
                     <button id="filters-btn" class="ts-button is-small is-start-icon is-outlined" type="button" title="{{ t $.Lang "Search and filter channels" }}">
                         <span class="ts-icon is-filter-icon"></span>
                         {{ t $.Lang "Filters" }}<span id="filters-badge" class="ts-badge is-small is-start-spaced" style="display:none"></span>
@@ -322,6 +354,25 @@
 
                 <div class="ts-divider has-vertically-spaced"></div>
                 <button id="filters-clear" type="button" class="ts-button is-small is-outlined is-fluid">{{ t $.Lang "Clear search and filters" }}</button>
+            </div>
+        </aside>
+        <!-- Events: what happened to the channels, with date and time -->
+        <aside id="events-panel" aria-label="{{ t $.Lang "Events" }}">
+            <div id="events-box" class="ts-content is-padded is-secondary">
+                <div id="events-head">
+                    <span class="ts-icon is-clock-rotate-left-icon"></span>
+                    <div class="ts-select is-small">
+                        <select id="events-filter" aria-label="{{ t $.Lang "Events" }}">
+                            <option value="">{{ t $.Lang "Events" }} · {{ t $.Lang "All" }}</option>
+                            <option value="rec">{{ t $.Lang "Recording" }}</option>
+                            <option value="air">{{ t $.Lang "On air" }}</option>
+                            <option value="pause">{{ t $.Lang "Pauses" }}</option>
+                            <option value="issue">{{ t $.Lang "Problems" }}</option>
+                        </select>
+                    </div>
+                    <button id="events-clear" class="ts-button is-small is-icon is-outlined" type="button" title="{{ t $.Lang "Clear the list" }}"><span class="ts-icon is-trash-can-icon"></span></button>
+                </div>
+                <div id="events-list" data-filter=""><div id="events-empty">{{ t $.Lang "Nothing has happened yet" }}</div></div>
             </div>
         </aside>
         </div>
@@ -3035,6 +3086,103 @@
                     if (sidePanel.classList.contains('is-open') && !sidePanel.contains(e.target) && !filtersBtn.contains(e.target)) sidePanel.classList.remove('is-open');
                 });
             }
+
+            // Events: what happened to the channels, asked of the server every few seconds while the list can be seen.
+            (function () {
+                const panel = document.getElementById('events-panel'), list = document.getElementById('events-list');
+                if (!panel || !list) return;
+                const btn = document.getElementById('events-btn'), filter = document.getElementById('events-filter');
+                const empty = document.getElementById('events-empty'), clear = document.getElementById('events-clear');
+                const KEEP = 300, EVERY = 5000;
+                let since = 0, timer = null, busy = false;
+                const GROUP = { rec: 'rec', recend: 'rec', hours: 'rec', live: 'air', off: 'air', pause: 'pause', resume: 'pause' };
+                // Sentences are written with T() so that each stays a phrase that can be translated whole.
+                function sentence(e) {
+                    const u = e.user || '', a = e.arg || '';
+                    switch (e.kind) {
+                        case 'live': return T('{0} is on the air', u);
+                        case 'off': return T('{0} is off the air', u);
+                        case 'rec': return T('{0} started recording', u);
+                        case 'recend': return T('{0} stopped recording ({1})', u, a);
+                        case 'pause': return T('{0} was paused', u);
+                        case 'resume': return T('{0} was resumed', u);
+                        case 'private': return T('{0} is in a private or hidden show', u);
+                        case 'password': return T('{0} needs a password', u);
+                        case 'blocked': return T('{0}: the site blocked the request', u);
+                        case 'banned': return T('{0}: the site says the room is banned', u);
+                        case 'deleted': return T('{0}: the site says the room is deleted', u);
+                        case 'notfound': return T('{0}: the site does not know this channel', u);
+                        case 'hours': return T('{0} has been recording for {1} h without a break', u, a);
+                        case 'disk': return T('Disk almost full: {0} recording(s) stopped', a);
+                    }
+                    return e.kind + ' ' + u;
+                }
+                function stamp(at) {
+                    const d = new Date(at * 1000), p = n => String(n).padStart(2, '0');
+                    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+                }
+                function row(e) {
+                    const r = document.createElement('div');
+                    r.className = 'ev';
+                    r.dataset.g = GROUP[e.kind] || 'issue';
+                    const dot = document.createElement('span'); dot.className = 'ev-dot';
+                    const box = document.createElement('div');
+                    const t = document.createElement('div'); t.className = 'ev-t'; t.textContent = stamp(e.at);
+                    const x = document.createElement('div'); x.className = 'ev-x';
+                    // the name is a link to the channel: it fills the search box (user text only ever goes in with textContent)
+                    const text = sentence(e), u = e.user || '', k = u ? text.indexOf(u) : -1;
+                    if (k >= 0) {
+                        x.append(text.slice(0, k));
+                        const n = document.createElement('span'); n.className = 'ev-u'; n.textContent = u; n.title = T('Find this channel');
+                        n.addEventListener('click', function () {
+                            const si = document.getElementById('search-input');
+                            if (si) { si.value = u; si.dispatchEvent(new Event('input', { bubbles: true })); }
+                        });
+                        x.append(n, text.slice(k + u.length));
+                    } else x.textContent = text;
+                    box.append(t, x);
+                    r.append(dot, box);
+                    return r;
+                }
+                function add(events) {
+                    if (!events.length) return;
+                    empty.style.display = 'none';
+                    const top = list.scrollTop;
+                    for (const e of events) list.insertBefore(row(e), list.firstChild); // newest on top
+                    const rows = list.querySelectorAll('.ev');
+                    for (let i = rows.length - 1; i >= KEEP; i--) rows[i].remove();
+                    if (top > 0) list.scrollTop = top; // whoever is reading further down is not moved
+                }
+                async function poll() {
+                    if (busy) return;
+                    busy = true;
+                    try {
+                        const r = await fetch('/api/events?since=' + since, { cache: 'no-store', credentials: 'same-origin' });
+                        if (r.ok) {
+                            const d = await r.json();
+                            if (d.last < since) { list.querySelectorAll('.ev').forEach(n => n.remove()); empty.style.display = ''; } // the program was restarted
+                            since = d.last;
+                            add(d.events || []);
+                        }
+                    } catch (_) { /* the next try */ } finally { busy = false; }
+                }
+                const visible = () => panel.getClientRects().length > 0 && !document.hidden; // (a fixed panel has no offsetParent)
+                function tick() {
+                    clearTimeout(timer);
+                    if (visible()) poll();
+                    timer = setTimeout(tick, EVERY);
+                }
+                if (filter) filter.addEventListener('change', function () { list.dataset.filter = filter.value; });
+                if (clear) clear.addEventListener('click', function () { list.querySelectorAll('.ev').forEach(n => n.remove()); empty.style.display = ''; });
+                if (btn) {
+                    btn.addEventListener('click', function (e) { e.stopPropagation(); panel.classList.toggle('is-open'); if (panel.classList.contains('is-open')) setTimeout(tick, 0); });
+                    document.addEventListener('click', function (e) {
+                        if (panel.classList.contains('is-open') && !panel.contains(e.target) && !btn.contains(e.target)) panel.classList.remove('is-open');
+                    });
+                }
+                document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+                tick();
+            })();
             refilterAll();
         </script>
     </body>

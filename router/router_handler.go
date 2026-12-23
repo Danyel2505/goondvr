@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -320,6 +321,18 @@ func Updates(c *gin.Context) {
 // Stats returns system stats as JSON for the header stats bar.
 func Stats(c *gin.Context) {
 	c.JSON(http.StatusOK, server.Manager.GetStats())
+}
+
+// Events returns the events that happened after ?since= (the number the last answer gave; none = all that are kept),
+// for the event list of the page.
+func Events(c *gin.Context) {
+	since, _ := strconv.ParseUint(c.Query("since"), 10, 64)
+	list, last := internal.EventsSince(since)
+	if list == nil {
+		list = []internal.EventLine{}
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"last": last, "events": list})
 }
 
 // DetectModels asks the image detector which models it has. The settings form sends what is typed in it

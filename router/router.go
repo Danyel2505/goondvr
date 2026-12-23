@@ -40,6 +40,7 @@ func SetupRouter() *gin.Engine {
 // They are high-frequency, low-signal endpoints that clutter the output.
 var silentPaths = []string{
 	"/api/stats",
+	"/api/events",
 	"/updates",
 	"/thumb/",
 	"/live-thumb/",
@@ -107,6 +108,7 @@ func SetupViews(r *gin.Engine) {
 	r.GET("/card/:channelID", Card)
 	r.GET("/api/channels", ChannelIDs)
 	r.GET("/api/stats", Stats)
+	r.GET("/api/events", Events)
 	r.POST("/api/detect/models", DetectModels)
 	r.GET("/api/mobile", MobileStatus)
 	r.POST("/api/mobile/settings", MobileApply)
