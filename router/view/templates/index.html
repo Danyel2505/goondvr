@@ -81,9 +81,23 @@
             .collapsed-stat { flex-shrink: 0; white-space: nowrap; }
             .collapsed-actions { flex-shrink: 0; display: flex; gap: 0.4rem; }
 
-            /* Tabs of the settings dialogs: one category at a time, all fields still in the same form */
-            .settings-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.75rem 1rem 0; }
-            .settings-tab.is-active { background: var(--ts-gray-800) !important; color: var(--ts-white) !important; }
+            /* Settings windows: the categories in a column on the left, the fields of the chosen one on the right
+               (every pane stays inside the same form, so one Save sends all the fields) */
+            .settings-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+            .settings-tabs { display: flex; flex-direction: column; gap: 2px; padding: 0.75rem 0.6rem; background: var(--ts-gray-100); border-right: 1px solid var(--ts-gray-200); }
+            .settings-tab { display: flex; align-items: center; gap: 0.7rem; width: 100%; padding: 0.55rem 0.8rem; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .12s; }
+            .settings-tab:hover { background: var(--ts-gray-200); }
+            .settings-tab:focus-visible { outline: 2px solid var(--ts-gray-500); outline-offset: 1px; }
+            .settings-tab .ts-icon { flex: 0 0 1.25em; text-align: center; opacity: .8; }
+            .settings-tab.is-active, .settings-tab.is-active:hover { background: var(--ts-gray-800); color: var(--ts-white); font-weight: 600; }
+            .settings-tab.is-active .ts-icon { opacity: 1; }
+            .settings-body { max-height: min(66vh, 620px); overflow-y: auto; padding: 1.1rem 1.4rem 1.25rem; scrollbar-width: thin; }
+            @media (max-width: 760px) {
+                .settings-layout { display: block; }
+                .settings-tabs { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ts-gray-200); padding: 0.5rem 0.6rem; scrollbar-width: thin; }
+                .settings-tab { width: auto; flex: 0 0 auto; white-space: nowrap; }
+                .settings-body { max-height: 58vh; padding: 1rem; }
+            }
             .settings-pane[hidden] { display: none; }
             .settings-pane > .ts-control:first-child { margin-top: 0 !important; }
 
@@ -226,12 +240,6 @@
                         {{ t $.Lang "Hide images" }}
                     </label>
                     <div style="flex: 1"></div>
-                    <div class="ts-select is-small">
-                        <select id="lang-select" aria-label="Language / Idioma" title="Language / Idioma">
-                            <option value="en"{{ if ne .Lang "es" }} selected{{ end }}>English</option>
-                            <option value="es"{{ if eq .Lang "es" }} selected{{ end }}>Español</option>
-                        </select>
-                    </div>
                     <button id="events-btn" class="ts-button is-small is-start-icon is-outlined" type="button" title="{{ t $.Lang "What has happened to the channels (kept in memory: it is lost when the program closes)" }}">
                         <span class="ts-icon is-clock-rotate-left-icon"></span>
                         {{ t $.Lang "Events" }}
@@ -380,7 +388,7 @@
 
 
         <!-- Settings Dialog -->
-        <dialog id="settings-dialog" class="ts-modal" style="--width: 680px">
+        <dialog id="settings-dialog" class="ts-modal" style="--width: 900px">
             <div class="content">
                 <form action="/update_config" method="POST">
                     <div class="ts-content is-horizontally-padded is-secondary">
@@ -396,16 +404,18 @@
 
                     <div class="ts-divider"></div>
 
-                    <div class="settings-tabs" role="tablist" aria-label="{{ t $.Lang "Settings categories" }}" data-tabs="settings">
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="connection" aria-controls="sp-connection" aria-selected="true">{{ t $.Lang "Connection" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="channels" aria-controls="sp-channels" aria-selected="false" tabindex="-1">{{ t $.Lang "Channels" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="sp-detection" aria-selected="false" tabindex="-1">{{ t $.Lang "Image detection" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="files" aria-controls="sp-files" aria-selected="false" tabindex="-1">{{ t $.Lang "Files" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="notifications" aria-controls="sp-notifications" aria-selected="false" tabindex="-1">{{ t $.Lang "Notifications" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="mobile" aria-controls="sp-mobile" aria-selected="false" tabindex="-1">{{ t $.Lang "Mobile" }}</button>
+                    <div class="settings-layout">
+                    <div class="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="{{ t $.Lang "Settings categories" }}" data-tabs="settings">
+                        <button type="button" role="tab" class="settings-tab is-active" data-stab="connection" aria-controls="sp-connection" aria-selected="true"><span class="ts-icon is-plug-icon" aria-hidden="true"></span><span>{{ t $.Lang "Connection" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="channels" aria-controls="sp-channels" aria-selected="false" tabindex="-1"><span class="ts-icon is-list-ul-icon" aria-hidden="true"></span><span>{{ t $.Lang "Channels" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="detection" aria-controls="sp-detection" aria-selected="false" tabindex="-1"><span class="ts-icon is-eye-icon" aria-hidden="true"></span><span>{{ t $.Lang "Image detection" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="files" aria-controls="sp-files" aria-selected="false" tabindex="-1"><span class="ts-icon is-folder-open-icon" aria-hidden="true"></span><span>{{ t $.Lang "Files" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="notifications" aria-controls="sp-notifications" aria-selected="false" tabindex="-1"><span class="ts-icon is-bell-icon" aria-hidden="true"></span><span>{{ t $.Lang "Notifications" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="mobile" aria-controls="sp-mobile" aria-selected="false" tabindex="-1"><span class="ts-icon is-mobile-screen-icon" aria-hidden="true"></span><span>{{ t $.Lang "Mobile" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="interface" aria-controls="sp-interface" aria-selected="false" tabindex="-1"><span class="ts-icon is-language-icon" aria-hidden="true"></span><span>{{ t $.Lang "Interface" }}</span></button>
                     </div>
 
-                    <div class="ts-content is-vertically-padded">
+                    <div class="settings-body ts-content">
                         <div class="settings-pane" role="tabpanel" id="sp-connection" data-pane="connection">
                         <!-- Browser Import -->
                         <div class="ts-control is-wide">
@@ -919,6 +929,22 @@
                             </div>
                         </div>
                         <!-- / Phone app (Android) -->
+                        <!-- Interface: the language is not a field of the form, it is applied (page reload) when Apply is pressed -->
+                        <div class="settings-pane" role="tabpanel" id="sp-interface" data-pane="interface" hidden>
+                            <div class="ts-control is-wide">
+                                <div class="label">{{ t $.Lang "Language" }}</div>
+                                <div class="content">
+                                    <div class="ts-select">
+                                        <select id="lang-select" aria-label="Language / Idioma">
+                                            <option value="en"{{ if ne .Lang "es" }} selected{{ end }}>English</option>
+                                            <option value="es"{{ if eq .Lang "es" }} selected{{ end }}>Español</option>
+                                        </select>
+                                    </div>
+                                    <div class="ts-text is-description has-top-spaced-small">{{ t $.Lang "The page reloads in the chosen language when you press Apply." }}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     </div>
 
                     <div class="form-error" role="alert"></div>
@@ -1088,7 +1114,7 @@
         <!-- / Create Dialog -->
 
         <!-- Channel settings dialog (one for all the cards; filled in from the button that opened it) -->
-        <dialog id="channel-dialog" class="ts-modal" style="--width: 680px">
+        <dialog id="channel-dialog" class="ts-modal" style="--width: 820px">
             <div class="content">
                 <form id="channel-form" autocomplete="off">
                     <div class="ts-content is-horizontally-padded is-secondary">
@@ -1105,13 +1131,14 @@
 
                     <div class="ts-divider"></div>
 
-                    <div class="settings-tabs" role="tablist" aria-label="{{ t $.Lang "Channel settings categories" }}" data-tabs="channel">
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab is-active" data-tab="recording" aria-controls="cp-recording" aria-selected="true">{{ t $.Lang "Recording" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="auto" aria-controls="cp-auto" aria-selected="false" tabindex="-1">{{ t $.Lang "Automatic" }}</button>
-                        <button type="button" role="tab" class="ts-button is-small is-outlined is-secondary settings-tab" data-tab="detection" aria-controls="cp-detection" aria-selected="false" tabindex="-1">{{ t $.Lang "Image detection" }}</button>
+                    <div class="settings-layout">
+                    <div class="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="{{ t $.Lang "Channel settings categories" }}" data-tabs="channel">
+                        <button type="button" role="tab" class="settings-tab is-active" data-stab="recording" aria-controls="cp-recording" aria-selected="true"><span class="ts-icon is-circle-dot-icon" aria-hidden="true"></span><span>{{ t $.Lang "Recording" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="auto" aria-controls="cp-auto" aria-selected="false" tabindex="-1"><span class="ts-icon is-bolt-icon" aria-hidden="true"></span><span>{{ t $.Lang "Automatic" }}</span></button>
+                        <button type="button" role="tab" class="settings-tab" data-stab="detection" aria-controls="cp-detection" aria-selected="false" tabindex="-1"><span class="ts-icon is-eye-icon" aria-hidden="true"></span><span>{{ t $.Lang "Image detection" }}</span></button>
                     </div>
 
-                    <div class="ts-content is-vertically-padded">
+                    <div class="settings-body ts-content">
                         <div class="settings-pane" role="tabpanel" id="cp-recording" data-pane="recording">
                         <div class="ts-control is-wide">
                             <div class="label">{{ t $.Lang "Resolution" }}</div>
@@ -1270,8 +1297,9 @@
                             </div>
                         </div>
                         </div>
-                        <div id="cd-error" role="alert"></div>
                     </div>
+                    </div>
+                    <div id="cd-error" role="alert"></div>
 
                     <div class="ts-divider"></div>
 
@@ -2408,10 +2436,14 @@
             }
 
             // The language is chosen on the server (cookie) so the page arrives already translated.
-            document.getElementById('lang-select').addEventListener('change', function () {
-                try { document.cookie = 'dvr-lang=' + this.value + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) { /* cookies off: the page follows the browser's language */ }
+            // It is picked in Settings → Interface and applied when Apply is pressed (the page reloads).
+            const langSelect = document.getElementById('lang-select');
+            function applyLanguage() {
+                if (!langSelect || langSelect.value === document.documentElement.dataset.lang) return false;
+                try { document.cookie = 'dvr-lang=' + langSelect.value + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) { /* cookies off: the page follows the browser's language */ }
                 location.reload();
-            });
+                return true;
+            }
 
             const createForm = document.querySelector('#create-dialog form');
             if (createForm) createForm.addEventListener('submit', function (e) {
@@ -2439,6 +2471,7 @@
                     const fps = settingsForm.elements.default_framerate;
                     if (fps && createForm) createForm.querySelectorAll('input[name=framerate]').forEach(function (r) { r.checked = r.value === fps.value; });
                     document.getElementById('settings-dialog').close();
+                    if (applyLanguage()) return;
                     showToast(T('Settings saved'));
                     scheduleStats();
                 });
@@ -2490,27 +2523,28 @@
             // only the pane of the chosen category is shown. The last tab used is remembered.
             document.querySelectorAll('.settings-tabs').forEach(function (bar) {
                 const form = bar.closest('form');
-                const tabs = Array.from(bar.querySelectorAll('[data-tab]'));
+                const tabs = Array.from(bar.querySelectorAll('[data-stab]'));
                 function show(name, focus) {
                     tabs.forEach(function (b) {
-                        const on = b.dataset.tab === name;
+                        const on = b.dataset.stab === name;
                         b.classList.toggle('is-active', on);
                         b.setAttribute('aria-selected', on ? 'true' : 'false');
                         b.tabIndex = on ? 0 : -1;
                         if (on && focus) b.focus();
+                        if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // the narrow bar scrolls sideways
                     });
                     form.querySelectorAll('.settings-pane').forEach(function (p) { p.hidden = p.dataset.pane !== name; });
                     try { localStorage.setItem('tab:' + bar.dataset.tabs, name); } catch (e) { /* private window: not remembered */ }
                 }
                 bar.addEventListener('click', function (e) {
-                    const b = e.target.closest('[data-tab]');
-                    if (b) show(b.dataset.tab);
+                    const b = e.target.closest('[data-stab]');
+                    if (b) show(b.dataset.stab);
                 });
                 bar.addEventListener('keydown', function (e) {
                     const i = tabs.findIndex(function (b) { return b.classList.contains('is-active'); });
-                    const to = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length
+                    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i + tabs.length - 1) % tabs.length
                         : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
-                    if (to >= 0) { e.preventDefault(); show(tabs[to].dataset.tab, true); }
+                    if (to >= 0) { e.preventDefault(); show(tabs[to].dataset.stab, true); }
                 });
                 // a field that fails its check inside a hidden pane cannot be focused by the browser: show its pane first
                 form.addEventListener('invalid', function (e) {
@@ -2519,7 +2553,7 @@
                 }, true);
                 let saved = null;
                 try { saved = localStorage.getItem('tab:' + bar.dataset.tabs); } catch (e) { /* not available */ }
-                if (saved && tabs.some(function (b) { return b.dataset.tab === saved; })) show(saved);
+                if (saved && tabs.some(function (b) { return b.dataset.stab === saved; })) show(saved);
             });
 
             // Settings → Mobile: talks to /api/mobile*; nothing here goes through the Save button.
@@ -2587,7 +2621,7 @@
                     if (navigator.clipboard) navigator.clipboard.writeText($('sm-link').value).catch(function () { document.execCommand('copy'); });
                     else document.execCommand('copy');
                 });
-                const tab = document.querySelector('.settings-tab[data-tab=mobile]');
+                const tab = document.querySelector('.settings-tab[data-stab=mobile]');
                 if (tab) tab.addEventListener('click', load);
                 if (!pane.hidden) load();
             })();
