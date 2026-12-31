@@ -133,9 +133,15 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 		if logged {
 			Diag("HTTP GET %s%s -> error after %s (waited %s): %s%s", req.URL.Host, req.URL.Path, time.Since(started)-waited, waited, err, how())
 		}
+		h.linkFailed(ctx)
 		return nil, fmt.Errorf("client do: %w", err)
 	}
 	defer resp.Body.Close()
+	if h.isMedia && !playlist {
+		if p := Link(); p.Stall > 0 {
+			resp.Body = newStallBody(resp.Body, p.Stall, cancel)
+		}
+	}
 
 	if server.Config.Debug && resp.StatusCode >= 400 {
 		fmt.Printf("[DEBUG] HTTP %d: %s\n", resp.StatusCode, req.URL)
@@ -161,7 +167,11 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 		return nil, e
 	}
 	if err != nil {
+		h.linkFailed(ctx)
 		return fail(fmt.Errorf("read body: %w", err))
+	}
+	if h.isMedia && playlist && resp.StatusCode < 400 {
+		LinkLatency(time.Since(started) - waited) // a playlist is small: its time is the latency of the link
 	}
 
 	if server.Config.Debug && shouldDumpDebugResponse(resp, b) {
@@ -193,6 +203,17 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 	}
 
 	return b, err
+}
+
+// linkFailed notes that a request to a video server failed because of the network (not because
+// the caller gave up) and drops the connections that are not in use: after a cut the one that was
+// being used may be dead without anybody knowing, and the next request would wait on it too.
+func (h *Req) linkFailed(ctx context.Context) {
+	if !h.isMedia || ctx.Err() != nil {
+		return
+	}
+	LinkFailure()
+	h.client.CloseIdleConnections()
 }
 
 // withoutQuery takes the query off the address that a failed request carries in its error (the
@@ -241,7 +262,17 @@ func (h *Req) CreateRequest(ctx context.Context, url string) (*http.Request, con
 		return nil, func() {}, err
 	}
 	ctx = context.WithValue(ctx, pacedKey{}, true)
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // timed out after 10 seconds
+	timeout := 10 * time.Second // timed out after 10 seconds
+	if h.isMedia {              // the video servers: as much patience as the link needs (10 s on an ordinary one)
+		p, u := Link(), url
+		if i := strings.IndexAny(u, "?#"); i >= 0 {
+			u = u[:i]
+		}
+		if timeout = p.SegTimeout; path.Ext(u) == ".m3u8" {
+			timeout = p.Timeout
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
