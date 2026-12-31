@@ -3149,6 +3149,7 @@
                         case 'notfound': return T('{0}: the site does not know this channel', u);
                         case 'hours': return T('{0} has been recording for {1} h without a break', u, a);
                         case 'disk': return T('Disk almost full: {0} recording(s) stopped', a);
+                        case 'link': return a === '0' ? T('The connection to the video servers is back to normal') : a === '1' ? T('The connection to the video servers is slow or unstable: more patience with the downloads') : T('The connection to the video servers keeps failing: even more patience with the downloads');
                     }
                     return e.kind + ' ' + u;
                 }

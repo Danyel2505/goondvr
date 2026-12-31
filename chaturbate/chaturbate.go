@@ -578,9 +578,10 @@ type Playlist struct {
 	RootURL          string // base for resolving video segment URIs
 	Resolution       int
 	Framerate        int
-	FileExt          string        // ".ts" for legacy HLS, ".mp4" for LL-HLS fMP4
-	Client           *internal.Req // reuse the same client that fetched the master playlist
-	MouflonPDKey     string        // Stripchat MOUFLON v2 decryption key; empty for Chaturbate
+	FileExt          string                        // ".ts" for legacy HLS, ".mp4" for LL-HLS fMP4
+	Client           *internal.Req                 // reuse the same client that fetched the master playlist
+	MouflonPDKey     string                        // Stripchat MOUFLON v2 decryption key; empty for Chaturbate
+	Say              func(format string, a ...any) // optional: where the watchers tell what happens to the connection (the log of the channel)
 }
 
 // VideoResolution represents a video resolution and its corresponding framerate URLs.
@@ -714,6 +715,13 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// The pauses of the segment watchers: between two polls of the playlist, and before asking again
+// after a poll that failed. Variables only so that tests do not have to wait for them.
+var (
+	pollEvery = 1 * time.Second
+	pollRetry = 2 * time.Second
+)
+
 // WatchHandler is a function type that processes video segments.
 type WatchHandler func(b []byte, duration float64) error
 
@@ -845,7 +853,9 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 	lastSeq := -1
 	lastSegURI := ""
 	lastMapURI := ""
-	consecutiveErrors := 0
+	var fails pollFails
+	fetch := newSegFetcher(client)
+	var held holder
 
 	// For fMP4 streams, normalise tfdt timestamps so the recording starts
 	// at 0:00 instead of the CDN's absolute stream uptime. Always attempt
@@ -858,10 +868,10 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 		}
 		resp, err := client.Get(ctx, p.PlaylistURL)
 		if err != nil {
-			if consecutiveErrors++; consecutiveErrors >= 5 {
+			if fails.bad(p, err, networkErr(err)) {
 				return fmt.Errorf("get playlist: %w", err)
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -877,10 +887,10 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 				}
 				fmt.Printf("[DEBUG]   Response (first 2000 chars):\n%s\n", resp[:end])
 			}
-			if consecutiveErrors++; consecutiveErrors >= 5 {
+			if fails.bad(p, err, false) {
 				return fmt.Errorf("decode from: %w", err)
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -889,7 +899,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 		if !ok {
 			return fmt.Errorf("cast to media playlist")
 		}
-		consecutiveErrors = 0
+		fails.ok(p)
 
 		if server.Config.Debug {
 			var count int
@@ -902,6 +912,15 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 				playlist.SeqNo, count, lastSeq, p.PlaylistURL)
 		}
 
+		// What the playlist shows that was not written yet, in order. The position is only moved
+		// when a segment is written or lost for good, so one that failed is asked again.
+		type entry struct {
+			seg *m3u8.MediaSegment
+			seq int
+			url string
+		}
+		var news []entry
+		var urls []string
 		for _, v := range playlist.Segments {
 			if v == nil {
 				continue
@@ -919,66 +938,76 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 				if seq <= lastSeq {
 					continue
 				}
-				lastSeq = seq
-			} else {
-				if v.URI == lastSegURI {
-					continue
-				}
+			} else if v.URI == lastSegURI {
+				continue
 			}
-			lastSegURI = v.URI
-			if v.Map != nil && v.Map.URI != lastMapURI {
-				mapURL := resolveHLSURL(p.RootURL, v.Map.URI)
-				initBytes, err := client.GetBytes(ctx, mapURL)
-				if err != nil {
-					return fmt.Errorf("get init segment: %w", err)
-				}
-				if err := handler(initBytes, 0); err != nil {
-					return fmt.Errorf("handler init segment: %w", err)
-				}
-				lastMapURI = v.Map.URI
-			}
+			e := entry{v, seq, resolveHLSURL(p.RootURL, v.URI)}
+			news = append(news, e)
+			urls = append(urls, e.url)
+		}
+		fetch.keepOnly(urls)
+		var waiting float64
+		for _, e := range news {
+			waiting += e.seg.Duration
+		}
+		behind(lastSeq != -1 || lastSegURI != "", waiting)
 
-			lastSeq = seq
-
-			pipeline := func() ([]byte, error) {
-				return fetchSegment(ctx, client, resolveHLSURL(p.RootURL, v.URI))
-			}
-			resp, err := retry.DoWithData(
-				pipeline,
-				retry.Context(ctx),
-				retry.Attempts(3),
-				retry.Delay(600*time.Millisecond),
-				retry.DelayType(retry.FixedDelay),
-				retry.RetryIf(func(err error) bool {
-					return !errors.Is(err, internal.ErrNotFound)
-				}),
-			)
-			if err != nil {
-				if errors.Is(err, internal.ErrNotFound) {
-					if server.Config.Debug {
-						fmt.Printf("[DEBUG] segment 404 (skipping): seq=%d %s\n", seq, resolveHLSURL(p.RootURL, v.URI))
+		lost := 0
+	deliver:
+		for i := 0; i < len(news); {
+			end := min(i+internal.Link().Parallel, len(news))
+			fetch.load(ctx, urls[i:end])
+			for ; i < end; i++ {
+				e := news[i]
+				if e.seg.Map != nil && e.seg.Map.URI != lastMapURI {
+					mapURL := resolveHLSURL(p.RootURL, e.seg.Map.URI)
+					initBytes, err := getInit(ctx, client, mapURL)
+					if err != nil {
+						if ctx.Err() != nil || errors.Is(err, internal.ErrNotFound) || !held.wait(mapURL) {
+							return fmt.Errorf("get init segment: %w", err)
+						}
+						break deliver // the network: asked again at the next poll
 					}
-					continue // segment expired on CDN; move on to next
+					if err := handler(initBytes, 0); err != nil {
+						return fmt.Errorf("handler init segment: %w", err)
+					}
+					lastMapURI = e.seg.Map.URI
 				}
-				if server.Config.Debug {
-					fmt.Printf("[DEBUG] segment error (breaking inner loop): seq=%d err=%v\n", seq, err)
+
+				b, st := fetch.get(e.url)
+				if st == segWait && held.wait(e.url) {
+					break deliver
 				}
-				break
+				if st == segOK {
+					// Normalise fMP4 tfdt so playback starts at 0:00 (all tracks).
+					if trackBaseTimes == nil {
+						trackBaseTimes = extractAllTrackBaseTimes(b)
+					}
+					if trackBaseTimes != nil {
+						b = shiftAllTracks(b, trackBaseTimes)
+					}
+					if err := handler(b, e.seg.Duration); err != nil {
+						return fmt.Errorf("handler: %w", err)
+					}
+					releaseSegment(b)
+				} else { // expired on the CDN, or waited for in vain: move on to the next
+					lost++
+					if server.Config.Debug {
+						fmt.Printf("[DEBUG] segment lost (skipping): seq=%d %s\n", e.seq, e.url)
+					}
+				}
+				fetch.drop(e.url)
+				if e.seq != -1 {
+					lastSeq = e.seq
+				}
+				lastSegURI = e.seg.URI
 			}
-			// Normalise fMP4 tfdt so playback starts at 0:00 (all tracks).
-			if trackBaseTimes == nil {
-				trackBaseTimes = extractAllTrackBaseTimes(resp)
-			}
-			if trackBaseTimes != nil {
-				resp = shiftAllTracks(resp, trackBaseTimes)
-			}
-			if err := handler(resp, v.Duration); err != nil {
-				return fmt.Errorf("handler: %w", err)
-			}
-			releaseSegment(resp)
+		}
+		if lost > 0 {
+			p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
 		}
 
-		if err := sleepCtx(ctx, 1*time.Second); err != nil {
+		if err := sleepCtx(ctx, pollEvery); err != nil {
 			return err
 		}
 	}
@@ -1004,7 +1033,9 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 	var videoInitBytes []byte
 	var audioInitBytes []byte
 	initWritten := false
-	consecutiveErrors := 0
+	var fails pollFails
+	fetch := newSegFetcher(client)
+	var held holder
 	videoTimescale := uint32(0)
 	audioTimescale := uint32(0)
 
@@ -1053,17 +1084,18 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 		return writeMuxed(handler, rawVideo, rawAudio, videoShift, audioShift, duration)
 	}
 
+outer:
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// Fetch video playlist
-		videoResp, err := client.Get(ctx, p.PlaylistURL)
-		if err != nil {
-			if consecutiveErrors++; consecutiveErrors >= 5 {
-				return fmt.Errorf("get video playlist: %w", err)
+		// Fetch the video and the audio playlists (at the same time on a slow link)
+		videoResp, audioResp, verr, aerr := getBoth(ctx, client, p.PlaylistURL, p.AudioPlaylistURL)
+		if verr != nil {
+			if fails.bad(p, verr, networkErr(verr)) {
+				return fmt.Errorf("get video playlist: %w", verr)
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -1073,10 +1105,10 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			if server.Config.Debug {
 				fmt.Printf("[DEBUG] muxed: video playlist parse failed: %v\n", err)
 			}
-			if consecutiveErrors++; consecutiveErrors >= 5 {
+			if fails.bad(p, err, false) {
 				return fmt.Errorf("decode video playlist: %w%s", err, answerOf(videoResp))
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -1086,13 +1118,11 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			return fmt.Errorf("cast video playlist to media playlist")
 		}
 
-		// Fetch audio playlist
-		audioResp, err := client.Get(ctx, p.AudioPlaylistURL)
-		if err != nil {
-			if consecutiveErrors++; consecutiveErrors >= 5 {
-				return fmt.Errorf("get audio playlist: %w", err)
+		if aerr != nil {
+			if fails.bad(p, aerr, networkErr(aerr)) {
+				return fmt.Errorf("get audio playlist: %w", aerr)
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -1102,10 +1132,10 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			if server.Config.Debug {
 				fmt.Printf("[DEBUG] muxed: audio playlist parse failed: %v\n", err)
 			}
-			if consecutiveErrors++; consecutiveErrors >= 5 {
+			if fails.bad(p, err, false) {
 				return fmt.Errorf("decode audio playlist: %w", err)
 			}
-			if err := sleepCtx(ctx, 2*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollRetry); err != nil {
 				return err
 			}
 			continue
@@ -1114,7 +1144,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 		if !ok {
 			return fmt.Errorf("cast audio playlist to media playlist")
 		}
-		consecutiveErrors = 0
+		fails.ok(p)
 
 		// Collect video init segment (EXT-X-MAP)
 		for _, v := range videoPlaylist.Segments {
@@ -1123,9 +1153,15 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			}
 			if v.Map != nil && v.Map.URI != lastVideoMapURI {
 				mapURL := resolveHLSURL(p.RootURL, v.Map.URI)
-				b, err := client.GetBytes(ctx, mapURL)
+				b, err := getInit(ctx, client, mapURL)
 				if err != nil {
-					return fmt.Errorf("get video init segment: %w", err)
+					if ctx.Err() != nil || errors.Is(err, internal.ErrNotFound) || !held.wait(mapURL) {
+						return fmt.Errorf("get video init segment: %w", err)
+					}
+					if err := sleepCtx(ctx, pollEvery); err != nil { // the network: asked again at the next poll
+						return err
+					}
+					continue outer
 				}
 				videoInitBytes = b
 				videoTimescale = 0
@@ -1150,9 +1186,15 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			}
 			if v.Map != nil && v.Map.URI != lastAudioMapURI {
 				mapURL := resolveHLSURL(p.AudioPlaylistURL, v.Map.URI)
-				b, err := client.GetBytes(ctx, mapURL)
+				b, err := getInit(ctx, client, mapURL)
 				if err != nil {
-					return fmt.Errorf("get audio init segment: %w", err)
+					if ctx.Err() != nil || errors.Is(err, internal.ErrNotFound) || !held.wait(mapURL) {
+						return fmt.Errorf("get audio init segment: %w", err)
+					}
+					if err := sleepCtx(ctx, pollEvery); err != nil {
+						return err
+					}
+					continue outer
 				}
 				audioInitBytes = b
 				audioTimescale = 0
@@ -1182,7 +1224,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 			initWritten = true
 		}
 		if !initWritten {
-			if err := sleepCtx(ctx, 1*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollEvery); err != nil {
 				return err
 			}
 			continue
@@ -1190,9 +1232,13 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 
 		// Collect new segment URLs. Pre-resolve URLs to avoid closure capture
 		// issues, and fall back to URI-string dedup when seq is unavailable.
+		// The position (lastVideoSeq...) is not moved here but when a segment is written or lost
+		// for good, so that one that failed because of the network is asked again at the next poll.
 		type segInfo struct {
 			url      string
 			duration float64
+			seq      int
+			uri      string
 		}
 		var newVideoSegs []segInfo
 		for _, v := range videoPlaylist.Segments {
@@ -1207,16 +1253,14 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 				if seq <= lastVideoSeq {
 					continue
 				}
-				lastVideoSeq = seq
-			} else {
-				if v.URI == lastVideoURI {
-					continue
-				}
+			} else if v.URI == lastVideoURI {
+				continue
 			}
-			lastVideoURI = v.URI
 			newVideoSegs = append(newVideoSegs, segInfo{
 				url:      resolveHLSURL(p.RootURL, v.URI),
 				duration: v.Duration,
+				seq:      seq,
+				uri:      v.URI,
 			})
 		}
 		var newAudioSegs []segInfo
@@ -1232,17 +1276,31 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 				if seq <= lastAudioSeq {
 					continue
 				}
-				lastAudioSeq = seq
-			} else {
-				if v.URI == lastAudioURI {
-					continue
-				}
+			} else if v.URI == lastAudioURI {
+				continue
 			}
-			lastAudioURI = v.URI
 			newAudioSegs = append(newAudioSegs, segInfo{
 				url:      resolveHLSURL(p.AudioPlaylistURL, v.URI),
 				duration: v.Duration,
+				seq:      seq,
+				uri:      v.URI,
 			})
+		}
+		advanceVideo := func(i int) {
+			if i < len(newVideoSegs) {
+				if s := newVideoSegs[i]; s.seq != -1 {
+					lastVideoSeq = s.seq
+				}
+				lastVideoURI = newVideoSegs[i].uri
+			}
+		}
+		advanceAudio := func(i int) {
+			if i < len(newAudioSegs) {
+				if s := newAudioSegs[i]; s.seq != -1 {
+					lastAudioSeq = s.seq
+				}
+				lastAudioURI = newAudioSegs[i].uri
+			}
 		}
 
 		if server.Config.Debug {
@@ -1250,95 +1308,127 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 		}
 
 		isStripchatMux := strings.Contains(p.PlaylistURL, "doppiocdn") || strings.Contains(p.AudioPlaylistURL, "doppiocdn")
+		if isStripchatMux {
+			if n := len(newVideoSegs); n > 0 {
+				advanceVideo(n - 1)
+			}
+			if n := len(newAudioSegs); n > 0 {
+				advanceAudio(n - 1)
+			}
+		}
 
 		// Stripchat can expose video/audio playlists with different cadence,
 		// and index-based pairing can produce files that begin with a long
 		// video-only run after a split. Keep Chaturbate on the original paired
 		// write order because it was already behaving correctly there.
 		if !isStripchatMux {
-			maxLen := len(newVideoSegs)
-			if len(newAudioSegs) > maxLen {
-				maxLen = len(newAudioSegs)
+			maxLen := max(len(newVideoSegs), len(newAudioSegs))
+			pairURLs := func(from, to int) []string {
+				var u []string
+				for i := from; i < to; i++ {
+					if i < len(newVideoSegs) {
+						u = append(u, newVideoSegs[i].url)
+					}
+					if i < len(newAudioSegs) {
+						u = append(u, newAudioSegs[i].url)
+					}
+				}
+				return u
 			}
-			for i := 0; i < maxLen; i++ {
-				var rawVideo []byte
-				var rawAudio []byte
-				var chunkDuration float64
+			fetch.keepOnly(pairURLs(0, maxLen))
+			var waiting float64
+			for _, v := range newVideoSegs {
+				waiting += v.duration
+			}
+			behind(lastVideoSeq != -1 || lastVideoURI != "", waiting)
+			lost := 0
+		pairs:
+			for i := 0; i < maxLen; {
+				end := min(i+(internal.Link().Parallel+1)/2, maxLen) // the video and the audio of a pair together
+				fetch.load(ctx, pairURLs(i, end))
+				for ; i < end; i++ {
+					var rawVideo, rawAudio []byte
+					var chunkDuration float64
+					vState, aState := segOK, segOK
+					var vb, ab []byte
+					if i < len(newVideoSegs) {
+						vb, vState = fetch.get(newVideoSegs[i].url)
+					}
+					if i < len(newAudioSegs) {
+						ab, aState = fetch.get(newAudioSegs[i].url)
+					}
+					// a half that cannot be downloaded because of the network is waited for (the pair is
+					// written whole, in order); one that is gone, or waited for too long, is a gap
+					if (vState == segWait && held.wait(newVideoSegs[i].url)) || (aState == segWait && held.wait(newAudioSegs[i].url)) {
+						break pairs
+					}
 
-				if i < len(newVideoSegs) {
-					vseg := newVideoSegs[i]
-					vsegURL := vseg.url
-					segBytes, err := retry.DoWithData(
-						func() ([]byte, error) { return fetchSegment(ctx, client, vsegURL) },
-						retry.Context(ctx),
-						retry.Attempts(3),
-						retry.Delay(600*time.Millisecond),
-						retry.DelayType(retry.FixedDelay),
-					)
-					if err == nil {
-						rawVideo = segBytes
-						chunkDuration = vseg.duration
-						if !videoBaseSet {
-							if t, ok := extractMoofFirstTfdt(segBytes); ok {
-								videoTimeBase = t
-								videoBaseSet = true
+					if i < len(newVideoSegs) {
+						if vState == segOK {
+							rawVideo = vb
+							chunkDuration = newVideoSegs[i].duration
+							if !videoBaseSet {
+								if t, ok := extractMoofFirstTfdt(vb); ok {
+									videoTimeBase = t
+									videoBaseSet = true
+								}
+							}
+						} else {
+							lost++
+						}
+						fetch.drop(newVideoSegs[i].url)
+					}
+					if i < len(newAudioSegs) {
+						if aState == segOK {
+							rawAudio = ab
+							if !audioBaseSet {
+								if t, ok := extractMoofFirstTfdt(ab); ok {
+									audioTimeBase = t
+									audioBaseSet = true
+								}
+							}
+						} else {
+							lost++
+						}
+						fetch.drop(newAudioSegs[i].url)
+					}
+					advanceVideo(i)
+					advanceAudio(i)
+
+					if rawVideo == nil && rawAudio == nil {
+						continue
+					}
+					if !syncBaseComputed && videoBaseSet && audioBaseSet {
+						computeSyncShifts()
+					}
+					if !syncBaseComputed {
+						pendingPaired = append(pendingPaired, pairedChunk{
+							rawVideo: rawVideo,
+							rawAudio: rawAudio,
+							duration: chunkDuration,
+						})
+						continue
+					}
+
+					if len(pendingPaired) > 0 {
+						for _, pending := range pendingPaired {
+							if err := writeMuxedChunk(pending.rawVideo, pending.rawAudio, pending.duration); err != nil {
+								return fmt.Errorf("handler buffered muxed segment: %w", err)
 							}
 						}
+						pendingPaired = nil
 					}
-				}
-				if i < len(newAudioSegs) {
-					aseg := newAudioSegs[i]
-					asegURL := aseg.url
-					segBytes, err := retry.DoWithData(
-						func() ([]byte, error) { return fetchSegment(ctx, client, asegURL) },
-						retry.Context(ctx),
-						retry.Attempts(3),
-						retry.Delay(600*time.Millisecond),
-						retry.DelayType(retry.FixedDelay),
-					)
-					if err != nil {
-						fmt.Printf("[WARN] audio seg download failed: %v\n", err)
-					} else {
-						rawAudio = segBytes
-						if !audioBaseSet {
-							if t, ok := extractMoofFirstTfdt(segBytes); ok {
-								audioTimeBase = t
-								audioBaseSet = true
-							}
-						}
+
+					if err := writeMuxedChunk(rawVideo, rawAudio, chunkDuration); err != nil {
+						return fmt.Errorf("handler muxed segment group: %w", err)
 					}
-				}
-
-				if rawVideo == nil && rawAudio == nil {
-					continue
-				}
-				if !syncBaseComputed && videoBaseSet && audioBaseSet {
-					computeSyncShifts()
-				}
-				if !syncBaseComputed {
-					pendingPaired = append(pendingPaired, pairedChunk{
-						rawVideo: rawVideo,
-						rawAudio: rawAudio,
-						duration: chunkDuration,
-					})
-					continue
-				}
-
-				if len(pendingPaired) > 0 {
-					for _, pending := range pendingPaired {
-						if err := writeMuxedChunk(pending.rawVideo, pending.rawAudio, pending.duration); err != nil {
-							return fmt.Errorf("handler buffered muxed segment: %w", err)
-						}
-					}
-					pendingPaired = nil
-				}
-
-				if err := writeMuxedChunk(rawVideo, rawAudio, chunkDuration); err != nil {
-					return fmt.Errorf("handler muxed segment group: %w", err)
 				}
 			}
+			if lost > 0 {
+				p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
+			}
 
-			if err := sleepCtx(ctx, 1*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollEvery); err != nil {
 				return err
 			}
 			continue
@@ -1406,7 +1496,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 		}
 		if !syncBaseComputed {
 			pendingStripchat = append(pendingStripchat, cyclePending...)
-			if err := sleepCtx(ctx, 1*time.Second); err != nil {
+			if err := sleepCtx(ctx, pollEvery); err != nil {
 				return err
 			}
 			continue
@@ -1453,7 +1543,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 		}
 		pendingStripchat = nil
 
-		if err := sleepCtx(ctx, 1*time.Second); err != nil {
+		if err := sleepCtx(ctx, pollEvery); err != nil {
 			return err
 		}
 	}

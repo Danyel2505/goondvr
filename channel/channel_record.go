@@ -277,6 +277,7 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 		return fmt.Errorf("get playlist: %w", err)
 	}
 
+	playlist.Say = ch.Info // what happens to the connection while it records goes to the log of the channel
 	ch.FileExt = playlist.FileExt
 	if err := ch.NextFile(playlist.FileExt); err != nil {
 		return fmt.Errorf("next file: %w", err)

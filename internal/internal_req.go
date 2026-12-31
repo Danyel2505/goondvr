@@ -202,6 +202,14 @@ func (h *Req) get(ctx context.Context, url string, pooled bool) ([]byte, error) 
 		return fail(WithDetail(forbidden{body: head(b)}, fmt.Sprintf("HTTP 403 from %s%s; %s", req.URL.Host, req.URL.Path, answerSummary(resp, b))))
 	}
 
+	if h.isMedia && resp.StatusCode >= 400 {
+		// An error page of the CDN is not video: it used to be written into the recording as if it were.
+		if resp.StatusCode == http.StatusGone {
+			return fail(ErrNotFound)
+		}
+		return fail(fmt.Errorf("HTTP %d from %s%s", resp.StatusCode, req.URL.Host, req.URL.Path))
+	}
+
 	return b, err
 }
 

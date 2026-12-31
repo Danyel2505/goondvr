@@ -98,6 +98,11 @@ func LinkFailure() {
 	linkLevelLocked(now)
 }
 
+// LinkBehind notes that the watcher of a recording found much more video waiting than a poll of
+// the playlist brings on an ordinary link: it cannot keep up, which is what a slow link looks like
+// even when no request fails. It counts as a failure of the link.
+func LinkBehind() { LinkFailure() }
+
 func linkLevelLocked(now time.Time) int {
 	if link.hasForce {
 		return link.forced
@@ -155,7 +160,11 @@ func linkMedian(d []time.Duration) time.Duration {
 func tellLink(from, to int, median time.Duration) {
 	switch {
 	case to > from && from == 0:
-		log.Printf("INFO  the connection to the video servers is slow or unstable (latency %s): more patience with the downloads (level %d)", median.Round(10*time.Millisecond), to)
+		why := "requests failed or the video piles up"
+		if median >= linkSlow {
+			why = "latency " + median.Round(10*time.Millisecond).String()
+		}
+		log.Printf("INFO  the connection to the video servers is slow or unstable (%s): more patience with the downloads (level %d)", why, to)
 	case to > from:
 		log.Printf("INFO  the connection keeps failing: even more patience with the downloads (level %d)", to)
 	case to == 0:

@@ -228,3 +228,25 @@ func TestMediaPlaylistsFeedTheLatency(t *testing.T) {
 		t.Fatalf("latencies heard: %+v (the segment must not count)", link.lat)
 	}
 }
+
+// An error page of the CDN must not end up in a recording as if it were a segment.
+func TestMediaErrorPagesAreErrorsNotVideo(t *testing.T) {
+	freshLink(t)
+	old := server.Config
+	server.Config = &entity.Config{}
+	defer func() { server.Config = old }()
+	for status, want := range map[int]error{502: nil, 503: nil, 410: ErrNotFound} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			w.Write([]byte("<html>bad gateway</html>"))
+		}))
+		b, err := NewMediaReq().GetBytes(context.Background(), srv.URL+"/seg_1.ts")
+		srv.Close()
+		if err == nil || len(b) != 0 {
+			t.Fatalf("status %d: got %d bytes and error %v", status, len(b), err)
+		}
+		if want != nil && !errors.Is(err, want) {
+			t.Fatalf("status %d: error %v, want %v", status, err, want)
+		}
+	}
+}
