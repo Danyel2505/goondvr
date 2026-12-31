@@ -116,11 +116,12 @@
                 #side-panel.is-open { display: block; }
             }
 
-            /* Events: a column on the right where the screen has room, a drawer from the top bar where it has not */
-            #events-panel { flex: 0 0 300px; width: 300px; position: sticky; top: var(--topbar-h, 96px); align-self: flex-start;
+            /* Events: a column on the right (the channel list gives up width for it, as it does for the filters);
+               a drawer from the top bar only where the filters become a drawer too */
+            #events-panel { flex: 0 0 270px; width: 270px; position: sticky; top: var(--topbar-h, 96px); align-self: flex-start;
                             height: calc(100vh - var(--topbar-h, 96px) - 12px); margin-top: 2.5rem; display: flex; flex-direction: column; }
             #events-btn { display: none; }
-            @media (max-width: 1740px) {
+            @media (max-width: 1360px) {
                 #events-btn { display: inline-flex; }
                 #events-panel { display: none; position: fixed; right: 8px; top: calc(var(--topbar-h, 96px) + 6px); width: min(360px, calc(100vw - 16px));
                                 height: min(70vh, 560px); margin: 0; z-index: 60; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
