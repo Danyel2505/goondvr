@@ -29,7 +29,7 @@ var esText = map[string]string{
 	"All":          "Todas",
 	"Any":          "Alguna",
 	"Filter tags…": "Filtrar etiquetas…",
-	"No tags yet: they appear once a channel has been seen on the air.": "Aún no hay etiquetas: aparecen cuando se ve un canal al aire.",
+	"No tags now: they appear while a channel is on the air or recording.": "No hay etiquetas ahora: aparecen mientras un canal está al aire o grabando.",
 	"Clear search and filters": "Borrar búsqueda y filtros",
 	"Settings categories":      "Categorías de ajustes",
 	"Connection":               "Conexión",

@@ -101,7 +101,7 @@
             .settings-pane[hidden] { display: none; }
             .settings-pane > .ts-control:first-child { margin-top: 0 !important; }
 
-            /* Page: the list in the middle, search and filters on the right */
+            /* Page: events on the left, the list in the middle, search and filters on the right */
             #page { display: flex; justify-content: center; align-items: flex-start; gap: 1.25rem; padding: 0 0.5rem; }
             #main-col { flex: 0 1 990px; min-width: 0; }
             #side-panel { flex: 0 0 280px; width: 280px; position: sticky; top: var(--topbar-h, 96px); align-self: flex-start;
@@ -116,14 +116,14 @@
                 #side-panel.is-open { display: block; }
             }
 
-            /* Events: a column on the right (the channel list gives up width for it, as it does for the filters);
+            /* Events: a column on the left, before the channels (the list gives up width for it, as it does for the filters);
                a drawer from the top bar only where the filters become a drawer too */
             #events-panel { flex: 0 0 270px; width: 270px; position: sticky; top: var(--topbar-h, 96px); align-self: flex-start;
                             height: calc(100vh - var(--topbar-h, 96px) - 12px); margin-top: 2.5rem; display: flex; flex-direction: column; }
             #events-btn { display: none; }
             @media (max-width: 1360px) {
                 #events-btn { display: inline-flex; }
-                #events-panel { display: none; position: fixed; right: 8px; top: calc(var(--topbar-h, 96px) + 6px); width: min(360px, calc(100vw - 16px));
+                #events-panel { display: none; position: fixed; left: 8px; top: calc(var(--topbar-h, 96px) + 6px); width: min(360px, calc(100vw - 16px));
                                 height: min(70vh, 560px); margin: 0; z-index: 60; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
                 #events-panel.is-open { display: flex; }
             }
@@ -206,6 +206,25 @@
 
     <body hx-ext="sse">
         <div id="page">
+        <!-- Events (left side, before the channels; a drawer on narrow screens): what happened to the channels, with date and time -->
+        <aside id="events-panel" aria-label="{{ t $.Lang "Events" }}">
+            <div id="events-box" class="ts-content is-padded is-secondary">
+                <div id="events-head">
+                    <span class="ts-icon is-clock-rotate-left-icon"></span>
+                    <div class="ts-select is-small">
+                        <select id="events-filter" aria-label="{{ t $.Lang "Events" }}">
+                            <option value="">{{ t $.Lang "Events" }} · {{ t $.Lang "All" }}</option>
+                            <option value="rec">{{ t $.Lang "Recording" }}</option>
+                            <option value="air">{{ t $.Lang "On air" }}</option>
+                            <option value="pause">{{ t $.Lang "Pauses" }}</option>
+                            <option value="issue">{{ t $.Lang "Problems" }}</option>
+                        </select>
+                    </div>
+                    <button id="events-clear" class="ts-button is-small is-icon is-outlined" type="button" title="{{ t $.Lang "Clear the list" }}"><span class="ts-icon is-trash-can-icon"></span></button>
+                </div>
+                <div id="events-list" data-filter=""><div id="events-empty">{{ t $.Lang "Nothing has happened yet" }}</div></div>
+            </div>
+        </aside>
         <div id="main-col">
         <!-- Main Section -->
         <div class="ts-container has-vertically-padded-big" style="--width: 990px">
@@ -359,29 +378,10 @@
                     <input id="tag-search" type="search" placeholder="{{ t $.Lang "Filter tags…" }}" autocomplete="off" spellcheck="false" />
                 </div>
                 <div id="tag-list" class="has-top-spaced-small"></div>
-                <div id="tag-empty" class="ts-text is-description is-small has-top-spaced-small" style="display:none">{{ t $.Lang "No tags yet: they appear once a channel has been seen on the air." }}</div>
+                <div id="tag-empty" class="ts-text is-description is-small has-top-spaced-small" style="display:none">{{ t $.Lang "No tags now: they appear while a channel is on the air or recording." }}</div>
 
                 <div class="ts-divider has-vertically-spaced"></div>
                 <button id="filters-clear" type="button" class="ts-button is-small is-outlined is-fluid">{{ t $.Lang "Clear search and filters" }}</button>
-            </div>
-        </aside>
-        <!-- Events: what happened to the channels, with date and time -->
-        <aside id="events-panel" aria-label="{{ t $.Lang "Events" }}">
-            <div id="events-box" class="ts-content is-padded is-secondary">
-                <div id="events-head">
-                    <span class="ts-icon is-clock-rotate-left-icon"></span>
-                    <div class="ts-select is-small">
-                        <select id="events-filter" aria-label="{{ t $.Lang "Events" }}">
-                            <option value="">{{ t $.Lang "Events" }} · {{ t $.Lang "All" }}</option>
-                            <option value="rec">{{ t $.Lang "Recording" }}</option>
-                            <option value="air">{{ t $.Lang "On air" }}</option>
-                            <option value="pause">{{ t $.Lang "Pauses" }}</option>
-                            <option value="issue">{{ t $.Lang "Problems" }}</option>
-                        </select>
-                    </div>
-                    <button id="events-clear" class="ts-button is-small is-icon is-outlined" type="button" title="{{ t $.Lang "Clear the list" }}"><span class="ts-icon is-trash-can-icon"></span></button>
-                </div>
-                <div id="events-list" data-filter=""><div id="events-empty">{{ t $.Lang "Nothing has happened yet" }}</div></div>
             </div>
         </aside>
         </div>
@@ -2048,6 +2048,7 @@
                 if (box.dataset.rank !== m[1]) {
                     box.dataset.rank = m[1];
                     if (typeof filterState !== 'undefined' && filterState.onlyAir) scheduleMetaRefresh();
+                    if (typeof scheduleTagCloud === 'function') scheduleTagCloud(); // the tags offered follow the channels that are on the air
                     moved = true;
                 }
                 if (moved) scheduleReorder(REORDER_DELAY_MS);
@@ -3030,7 +3031,7 @@
                 cloudTimer = setTimeout(function () { cloudTimer = 0; renderTagCloud(); }, 600);
             }
 
-            // The tag cloud: every tag seen on any channel with how many channels have it.
+            // The tag cloud: the tags of the channels that are active now (recording or on the air), with how many channels have each.
             const tagListEl = document.getElementById('tag-list');
             const tagEmptyEl = document.getElementById('tag-empty');
             const TAG_SHOWN_MAX = 80;
@@ -3038,7 +3039,10 @@
             function renderTagCloud() {
                 if (!tagListEl) return;
                 const counts = new Map();
-                allBoxes().forEach(function (b) { (b._tags || []).forEach(function (t) { counts.set(t, (counts.get(t) || 0) + 1); }); });
+                allBoxes().forEach(function (b) {
+                    if (Number(b.dataset.rank) > 1) return; // off the air or paused: its tags are not offered
+                    (b._tags || []).forEach(function (t) { counts.set(t, (counts.get(t) || 0) + 1); });
+                });
                 filterState.tags.forEach(function (t) { if (!counts.has(t)) counts.set(t, 0); }); // a selected tag stays so that it can be unselected
                 const q = normText(filterState.tagQuery.trim());
                 const entries = Array.from(counts.entries()).filter(function (e) { return filterState.tags.has(e[0]) || !q || e[0].indexOf(q) >= 0; });
