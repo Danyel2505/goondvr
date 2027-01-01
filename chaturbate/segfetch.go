@@ -82,6 +82,7 @@ type segResult struct {
 type segFetcher struct {
 	client *internal.Req
 	got    map[string]segResult
+	st     *recStats // what was downloaded and how fast (nil: not measured)
 }
 
 func newSegFetcher(c *internal.Req) *segFetcher {
@@ -131,9 +132,13 @@ func (f *segFetcher) load(ctx context.Context, urls []string) {
 		go func(u string) {
 			defer wg.Done()
 			defer func() { <-sem }()
+			t0 := time.Now()
 			b, err := getSeg(ctx, f.client, u)
 			if err != nil && !errors.Is(err, internal.ErrNotFound) {
 				failed.Store(true)
+			}
+			if err == nil && f.st != nil {
+				f.st.fetched(len(b), time.Since(t0))
 			}
 			mu.Lock()
 			f.got[u] = segResult{b, err}

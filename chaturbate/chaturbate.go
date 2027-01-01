@@ -855,6 +855,9 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 	lastMapURI := ""
 	var fails pollFails
 	fetch := newSegFetcher(client)
+	rs := newRecStats()
+	fetch.st = rs
+	defer rs.final(p.say)
 	var held holder
 
 	// For fMP4 streams, normalise tfdt timestamps so the recording starts
@@ -921,6 +924,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 		}
 		var news []entry
 		var urls []string
+		var listed []int
 		for _, v := range playlist.Segments {
 			if v == nil {
 				continue
@@ -931,6 +935,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 			if seq == -1 && v.SeqId > 0 {
 				seq = int(v.SeqId)
 			}
+			listed = append(listed, seq)
 			if server.Config.Debug && lastSeq == -1 && lastSegURI == "" {
 				fmt.Printf("[DEBUG] first segment URI: %s (seq=%d)\n", v.URI, seq)
 			}
@@ -952,7 +957,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 		}
 		behind(lastSeq != -1 || lastSegURI != "", waiting)
 
-		lost := 0
+		lost := rs.missing(lastSeq, listed, meanDuration(playlist.Segments))
 	deliver:
 		for i := 0; i < len(news); {
 			end := min(i+internal.Link().Parallel, len(news))
@@ -989,9 +994,11 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 					if err := handler(b, e.seg.Duration); err != nil {
 						return fmt.Errorf("handler: %w", err)
 					}
+					rs.write(e.seg.Duration)
 					releaseSegment(b)
 				} else { // expired on the CDN, or waited for in vain: move on to the next
 					lost++
+					rs.lose(1, e.seg.Duration)
 					if server.Config.Debug {
 						fmt.Printf("[DEBUG] segment lost (skipping): seq=%d %s\n", e.seq, e.url)
 					}
@@ -1006,6 +1013,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 		if lost > 0 {
 			p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
 		}
+		rs.report(p.say)
 
 		if err := sleepCtx(ctx, pollEvery); err != nil {
 			return err
@@ -1035,6 +1043,9 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 	initWritten := false
 	var fails pollFails
 	fetch := newSegFetcher(client)
+	rs := newRecStats()
+	fetch.st = rs
+	defer rs.final(p.say)
 	var held holder
 	videoTimescale := uint32(0)
 	audioTimescale := uint32(0)
@@ -1241,11 +1252,13 @@ outer:
 			uri      string
 		}
 		var newVideoSegs []segInfo
+		var videoListed []int
 		for _, v := range videoPlaylist.Segments {
 			if v == nil {
 				continue
 			}
 			seq := internal.SegmentSeq(v.URI)
+			videoListed = append(videoListed, seq)
 			if server.Config.Debug && lastVideoSeq == -1 && lastVideoURI == "" {
 				fmt.Printf("[DEBUG] muxed: first video segment URI: %s (seq=%d)\n", v.URI, seq)
 			}
@@ -1341,7 +1354,7 @@ outer:
 				waiting += v.duration
 			}
 			behind(lastVideoSeq != -1 || lastVideoURI != "", waiting)
-			lost := 0
+			lost := rs.missing(lastVideoSeq, videoListed, meanDuration(videoPlaylist.Segments))
 		pairs:
 			for i := 0; i < maxLen; {
 				end := min(i+(internal.Link().Parallel+1)/2, maxLen) // the video and the audio of a pair together
@@ -1367,6 +1380,7 @@ outer:
 						if vState == segOK {
 							rawVideo = vb
 							chunkDuration = newVideoSegs[i].duration
+							rs.write(chunkDuration)
 							if !videoBaseSet {
 								if t, ok := extractMoofFirstTfdt(vb); ok {
 									videoTimeBase = t
@@ -1375,6 +1389,7 @@ outer:
 							}
 						} else {
 							lost++
+							rs.lose(1, newVideoSegs[i].duration)
 						}
 						fetch.drop(newVideoSegs[i].url)
 					}
@@ -1389,6 +1404,7 @@ outer:
 							}
 						} else {
 							lost++
+							rs.lose(1, 0) // the video of the pair is what the seconds count
 						}
 						fetch.drop(newAudioSegs[i].url)
 					}
@@ -1427,6 +1443,7 @@ outer:
 			if lost > 0 {
 				p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
 			}
+			rs.report(p.say)
 
 			if err := sleepCtx(ctx, pollEvery); err != nil {
 				return err
