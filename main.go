@@ -30,7 +30,7 @@ const logo = `
 // appVersion is <upstream release>-nolag<build> (community <version of the fork's Release>): the
 // first two say which program and which build of this fork it is, the last one is the tag
 // community-v<version> that the build is published under.
-const appVersion = "4.0.1-nolag39 (community 0.39.0)"
+const appVersion = "4.0.1-nolag40 (community 0.40.0)"
 
 func main() {
 	app := &cli.App{
