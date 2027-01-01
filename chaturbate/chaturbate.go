@@ -582,6 +582,13 @@ type Playlist struct {
 	Client           *internal.Req                 // reuse the same client that fetched the master playlist
 	MouflonPDKey     string                        // Stripchat MOUFLON v2 decryption key; empty for Chaturbate
 	Say              func(format string, a ...any) // optional: where the watchers tell what happens to the connection (the log of the channel)
+
+	// The quality follows the link: a recording that loses too much video ends with ErrLinkTooSlow
+	// to start again in Lower (the next resolution the stream offers, 0: none), and one that was
+	// lowered ends with ErrLinkRecovered when the link is an ordinary one again.
+	StepDown bool // the channel allows it
+	Lower    int
+	Capped   bool // Resolution is lower than what was asked for because of the link
 }
 
 // VideoResolution represents a video resolution and its corresponding framerate URLs.
@@ -689,8 +696,16 @@ func PickPlaylist(masterPlaylist *m3u8.MasterPlaylist, baseURL string, resolutio
 		}
 	}
 
+	lower := 0
+	for height := range resolutions {
+		if height < finalResolution && height > lower {
+			lower = height
+		}
+	}
+
 	resolvedPlaylist := resolveHLSURL(baseURL, playlistURL)
 	return &Playlist{
+		Lower:            lower,
 		PlaylistURL:      resolvedPlaylist,
 		AudioPlaylistURL: audioPlaylistURL,
 		RootURL:          strings.SplitN(resolvedPlaylist, "?", 2)[0],
@@ -858,6 +873,7 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 	rs := newRecStats()
 	fetch.st = rs
 	defer rs.final(p.say)
+	var quiet calm
 	var held holder
 
 	// For fMP4 streams, normalise tfdt timestamps so the recording starts
@@ -1014,6 +1030,9 @@ func (p *Playlist) watchVideoOnlySegments(ctx context.Context, handler WatchHand
 			p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
 		}
 		rs.report(p.say)
+		if err := p.stepCheck(rs, &quiet); err != nil {
+			return err
+		}
 
 		if err := sleepCtx(ctx, pollEvery); err != nil {
 			return err
@@ -1046,6 +1065,7 @@ func (p *Playlist) watchMuxedSegments(ctx context.Context, handler WatchHandler)
 	rs := newRecStats()
 	fetch.st = rs
 	defer rs.final(p.say)
+	var quiet calm
 	var held holder
 	videoTimescale := uint32(0)
 	audioTimescale := uint32(0)
@@ -1444,6 +1464,9 @@ outer:
 				p.say("%d segment(s) could not be downloaded in time (the connection to the video server was down or too slow): the recording goes on in the same file", lost)
 			}
 			rs.report(p.say)
+			if err := p.stepCheck(rs, &quiet); err != nil {
+				return err
+			}
 
 			if err := sleepCtx(ctx, pollEvery); err != nil {
 				return err

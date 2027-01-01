@@ -30,6 +30,8 @@ type fakeHLS struct {
 	window int
 	muxed  bool
 
+	tweak func(p *Playlist) // changes the playlist that watch builds
+
 	mu       sync.Mutex
 	fault    func(kind string, seq int, n int) string // kind "playlist"/"video"/"audio"/"init"; n counts the requests of that segment; returns "", "502", "cut", "hang" or "slow:<ms>"
 	requests map[string]int
@@ -186,6 +188,9 @@ func (f *fakeHLS) watch(t *testing.T, d time.Duration) *watched {
 		p.PlaylistURL = f.srv.URL + "/live/video/playlist.m3u8"
 		p.AudioPlaylistURL = f.srv.URL + "/live/audio/playlist.m3u8"
 		p.FileExt = ".mp4"
+	}
+	if f.tweak != nil {
+		f.tweak(p)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()

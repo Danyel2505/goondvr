@@ -1,6 +1,7 @@
 package chaturbate
 
 import (
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -18,10 +19,22 @@ import (
 // ordinary one or something was lost.
 var reportEvery = 2 * time.Minute
 
-// statsWindow is the time over which the loss is judged; statsKeep what is remembered of it.
-const (
-	statsWindow = 2 * time.Minute
-	statsKeep   = 5 * time.Minute
+// statsWindow is the time over which the loss is judged (a variable only so that tests can shorten
+// it); statsKeep is what is remembered of it.
+var statsWindow = 2 * time.Minute
+
+const statsKeep = 5 * time.Minute
+
+// calmFor is how long the link has to be an ordinary one before a recording that was lowered
+// because of it goes back to the quality that was asked for.
+var calmFor = 5 * time.Minute
+
+// ErrLinkTooSlow ends a recording that loses too much video so that it starts again in a lower
+// quality; ErrLinkRecovered ends one that was lowered for the link when the link has been an
+// ordinary one for long, so that it starts again in the quality that was asked for.
+var (
+	ErrLinkTooSlow   = errors.New("the link cannot carry this quality")
+	ErrLinkRecovered = errors.New("the link is an ordinary one again")
 )
 
 type statMark struct {
@@ -152,7 +165,7 @@ func (s *recStats) tooMuchLost() bool {
 		return false
 	}
 	got, lost, span := s.recent(statsWindow)
-	return span >= statsWindow-10*time.Second && got+lost > 0 && lost >= 0.1*(got+lost)
+	return span >= statsWindow*9/10 && got+lost > 0 && lost >= 0.1*(got+lost)
 }
 
 // report tells the log of the channel how the video came since the last report, when the link is
@@ -217,4 +230,31 @@ func meanDuration(segs []*m3u8.MediaSegment) float64 {
 		return 0
 	}
 	return sum / float64(n)
+}
+
+// calm is since when the link has been an ordinary one, for a recording in a lowered quality.
+type calm struct{ since time.Time }
+
+// stepCheck says whether the recording has to end to start again in another quality (see
+// ErrLinkTooSlow and ErrLinkRecovered). It is nil when the channel does not allow it, when there
+// is no lower quality, and always on an ordinary link.
+func (p *Playlist) stepCheck(rs *recStats, c *calm) error {
+	if !p.StepDown {
+		return nil
+	}
+	if p.Lower > 0 && rs.tooMuchLost() {
+		return ErrLinkTooSlow
+	}
+	if !p.Capped {
+		return nil
+	}
+	switch now := time.Now(); {
+	case internal.Link().Level > 0:
+		c.since = time.Time{}
+	case c.since.IsZero():
+		c.since = now
+	case now.Sub(c.since) >= calmFor:
+		return ErrLinkRecovered
+	}
+	return nil
 }

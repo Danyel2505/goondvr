@@ -1,10 +1,14 @@
 package chaturbate
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/grafov/m3u8"
 
 	"github.com/HeapOfChaos/goondvr/internal"
 )
@@ -133,5 +137,78 @@ func TestWatcherCountsWhatTheServerDropped(t *testing.T) {
 				t.Fatalf("the final line should count the %d missing %v: %q", len(missing), missing, w.says)
 			}
 		})
+	}
+}
+
+// A recording that loses too much video on a slow link ends to start again in a lower quality, but
+// only when the channel allows it, there is a lower quality, and the link is not an ordinary one.
+func TestRecordingStepsDownWhenTheLinkLosesTooMuch(t *testing.T) {
+	oldHold, oldWin := holdMax, statsWindow
+	holdMax, statsWindow = 500*time.Millisecond, 2*time.Second
+	defer func() { holdMax, statsWindow = oldHold, oldWin }()
+	cases := []struct {
+		name    string
+		level   int
+		allowed bool
+		lower   int
+		want    error
+	}{
+		{"slow link", 1, true, 720, ErrLinkTooSlow},
+		{"ordinary link", 0, true, 720, nil},
+		{"not allowed", 1, false, 720, nil},
+		{"nothing lower", 1, true, 0, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			useLevel(t, c.level)
+			f := newFakeHLS(t, 300*time.Millisecond, 40, false)
+			f.fault = func(kind string, seq, n int) string {
+				if kind == "video" && seq%2 == 0 {
+					return "502"
+				}
+				return ""
+			}
+			f.tweak = func(p *Playlist) { p.StepDown, p.Lower = c.allowed, c.lower }
+			w := f.watch(t, 7*time.Second)
+			if c.want != nil && !errors.Is(w.err, c.want) {
+				t.Fatalf("the watcher ended with %v, want %v; says %q", w.err, c.want, w.says)
+			}
+			if c.want == nil && !errors.Is(w.err, context.DeadlineExceeded) {
+				t.Fatalf("the watcher ended with %v, it should have gone on", w.err)
+			}
+		})
+	}
+}
+
+func TestLoweredRecordingGoesBackUpWhenTheLinkIsOrdinaryForLong(t *testing.T) {
+	old := calmFor
+	calmFor = 1 * time.Second
+	defer func() { calmFor = old }()
+	for _, level := range []int{0, 1} {
+		t.Run(fmt.Sprintf("level %d", level), func(t *testing.T) {
+			useLevel(t, level)
+			f := newFakeHLS(t, 300*time.Millisecond, 8, false)
+			f.tweak = func(p *Playlist) { p.StepDown, p.Capped = true, true }
+			w := f.watch(t, 4*time.Second)
+			if level == 0 && !errors.Is(w.err, ErrLinkRecovered) {
+				t.Fatalf("ordinary link for long: ended with %v", w.err)
+			}
+			if level == 1 && !errors.Is(w.err, context.DeadlineExceeded) {
+				t.Fatalf("slow link: it should stay lowered, ended with %v", w.err)
+			}
+		})
+	}
+}
+
+func TestPickPlaylistKnowsTheNextLowerQuality(t *testing.T) {
+	master := &m3u8.MasterPlaylist{}
+	for _, v := range []struct{ res, uri string }{{"1920x1080", "a.m3u8"}, {"1280x720", "b.m3u8"}, {"852x480", "c.m3u8"}} {
+		master.Variants = append(master.Variants, &m3u8.Variant{URI: v.uri, VariantParams: m3u8.VariantParams{Resolution: v.res}})
+	}
+	for want, res := range map[int]int{720: 1080, 480: 720, 0: 480} {
+		p, err := PickPlaylist(master, "https://x.test/", res, 30)
+		if err != nil || p.Lower != want {
+			t.Fatalf("at %dp the lower one is %d (err %v), want %d", res, p.Lower, err, want)
+		}
 	}
 }
