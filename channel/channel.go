@@ -57,6 +57,10 @@ type Channel struct {
 	// channel was just added by the user, who is waiting to see whether it works.
 	urgentFirst atomic.Bool
 
+	// linkCap is the resolution the link could carry when it lost too much video at the chosen one
+	// (0: no limit); the next recordings ask for it until the link is an ordinary one again.
+	linkCap atomic.Int32
+
 	IsOnline bool
 	// Available is true while the channel is broadcasting in public, recorded
 	// or not (see availability.go). Guarded by stateMu like IsOnline.

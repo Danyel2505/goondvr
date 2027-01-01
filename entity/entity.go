@@ -294,6 +294,7 @@ type Config struct {
 	NotifyCooldownHours int // hours between repeated alerts of the same type; default 4
 	NotifyStreamOnline  bool
 	SpareCores          bool   // keep the program on the less busy cores (see internal/cores.go)
+	KeepQuality         bool   // never lower the quality of a recording because the link loses video (see chaturbate/recstats.go)
 	StripchatPDKey      string // MOUFLON v2 decryption key; auto-extracted or manual override
 
 	// Detection of the channels on the air (see manager/presence.go).

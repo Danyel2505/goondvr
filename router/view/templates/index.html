@@ -611,6 +611,19 @@
                         </div>
                         <!-- / Defaults of new channels -->
 
+                        <!-- Quality on a slow link -->
+                        <div class="ts-control is-wide has-top-spaced-large">
+                            <div class="label">{{ t $.Lang "Slow connection" }}</div>
+                            <div class="content is-padded">
+                                <label class="ts-switch">
+                                    <input type="checkbox" name="keep_quality" value="true" {{ if .Config.KeepQuality }}checked{{ end }} />
+                                    {{ t $.Lang "Never lower the quality because of the connection" }}
+                                </label>
+                                <div class="ts-text is-description has-top-spaced">{{ t $.Lang "On a slow or unstable connection (a satellite one) a channel that loses 10 % or more of its video for 2 minutes is recorded again in the next lower resolution, in a new file, so that the video has no gaps. It goes back to the chosen resolution after 5 minutes of normal connection. On a normal connection nothing changes. Turn this on to keep the chosen resolution even if parts of the video are lost." }}</div>
+                            </div>
+                        </div>
+                        <!-- / Quality on a slow link -->
+
                         <!-- Automatic recording -->
                         <div class="ts-control is-wide has-top-spaced-large">
                             <div class="label">{{ t $.Lang "Automatic recording" }}</div>
@@ -3134,7 +3147,7 @@
                 const empty = document.getElementById('events-empty'), clear = document.getElementById('events-clear');
                 const KEEP = 300, EVERY = 5000;
                 let since = 0, timer = null, busy = false;
-                const GROUP = { rec: 'rec', recend: 'rec', hours: 'rec', live: 'air', off: 'air', pause: 'pause', resume: 'pause' };
+                const GROUP = { rec: 'rec', recend: 'rec', hours: 'rec', lower: 'rec', higher: 'rec', live: 'air', off: 'air', pause: 'pause', resume: 'pause' };
                 // Sentences are written with T() so that each stays a phrase that can be translated whole.
                 function sentence(e) {
                     const u = e.user || '', a = e.arg || '';
@@ -3152,6 +3165,8 @@
                         case 'deleted': return T('{0}: the site says the room is deleted', u);
                         case 'notfound': return T('{0}: the site does not know this channel', u);
                         case 'hours': return T('{0} has been recording for {1} h without a break', u, a);
+                        case 'lower': return T('{0}: the connection loses too much video, recording at {1}p', u, a);
+                        case 'higher': return T('{0}: the connection is back to normal, recording at the chosen quality', u);
                         case 'disk': return T('Disk almost full: {0} recording(s) stopped', a);
                         case 'link': return a === '0' ? T('The connection to the video servers is back to normal') : a === '1' ? T('The connection to the video servers is slow or unstable: more patience with the downloads') : T('The connection to the video servers keeps failing: even more patience with the downloads');
                     }

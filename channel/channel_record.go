@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -180,13 +181,16 @@ func (ch *Channel) Monitor(runID uint64) {
 				ch.Info("age verification required; pass cookies with `-cookies` to authenticate, try again in %d min(s)", server.Config.Interval)
 			} else if errors.Is(err, internal.ErrRoomPasswordRequired) {
 				ch.Info("room requires a password (the site says so), it cannot be recorded; looking again in %d min(s)", int(notFoundDelay(time.Duration(server.Config.Interval)*time.Minute)/time.Minute))
-			} else if errors.Is(err, context.Canceled) {
-				// ...
+			} else if errors.Is(err, context.Canceled) || errors.Is(err, chaturbate.ErrLinkTooSlow) || errors.Is(err, chaturbate.ErrLinkRecovered) {
+				// ... (the two last were told in RecordStream: the recording starts again at once)
 			} else {
 				ch.Error("on retry: %s: retrying in 10s", err.Error())
 			}
 		}
 		delayFn := func(_ uint, err error, _ *retry.Config) time.Duration {
+			if errors.Is(err, chaturbate.ErrLinkTooSlow) || errors.Is(err, chaturbate.ErrLinkRecovered) {
+				return time.Second // not an error of the channel: it is recorded again in another quality
+			}
 			if errors.Is(err, internal.ErrCloudflareBlocked) {
 				// This channel tries again on its own, sooner than a whole interval, and
 				// ever less often while the block lasts; the others are not held back.
@@ -268,7 +272,16 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 	}
 
 	set := ch.Settings()
-	playlist, err := chaturbate.FetchPlaylist(ctx, streamInfo.HLSURL, set.Resolution, set.Framerate, streamInfo.CDNReferer, streamInfo.MouflonPDKey)
+	stepDown := !server.Config.KeepQuality && ch.Config.Site != "stripchat"
+	res := set.Resolution
+	if c := int(ch.linkCap.Load()); c > 0 {
+		if internal.Link().Level == 0 || !stepDown {
+			ch.linkCap.Store(0) // the link is an ordinary one again (or the user does not want it): the quality asked for
+		} else if c < res {
+			res = c
+		}
+	}
+	playlist, err := chaturbate.FetchPlaylist(ctx, streamInfo.HLSURL, res, set.Framerate, streamInfo.CDNReferer, streamInfo.MouflonPDKey)
 	if err != nil {
 		if errors.Is(err, internal.ErrForbidden) {
 			// The site says the channel is on the air and its video server says 403: a private show would not have an address.
@@ -278,6 +291,8 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 	}
 
 	playlist.Say = ch.Info // what happens to the connection while it records goes to the log of the channel
+	playlist.StepDown = stepDown
+	playlist.Capped = playlist.Resolution < set.Resolution
 	ch.FileExt = playlist.FileExt
 	if err := ch.NextFile(playlist.FileExt); err != nil {
 		return fmt.Errorf("next file: %w", err)
@@ -320,9 +335,20 @@ func (ch *Channel) RecordStream(ctx context.Context, runID uint64, s site.Site, 
 	}
 	ch.Info("stream type: %s, resolution %dp (target: %dp), framerate %dfps (target: %dfps)", streamType, playlist.Resolution, set.Resolution, playlist.Framerate, set.Framerate)
 
-	return playlist.WatchSegments(ctx, func(b []byte, duration float64) error {
+	err = playlist.WatchSegments(ctx, func(b []byte, duration float64) error {
 		return ch.handleSegmentForMonitor(runID, b, duration)
 	})
+	switch {
+	case errors.Is(err, chaturbate.ErrLinkTooSlow):
+		ch.linkCap.Store(int32(playlist.Lower))
+		ch.Info("the connection loses too much video at %dp: recording again at %dp in a new file (it goes back up after 5 min of normal connection)", playlist.Resolution, playlist.Lower)
+		internal.Note("lower", ch.Config.Site, ch.Config.Username, strconv.Itoa(playlist.Lower))
+	case errors.Is(err, chaturbate.ErrLinkRecovered):
+		ch.linkCap.Store(0)
+		ch.Info("the connection is back to normal: recording again at the chosen quality (%dp) in a new file", set.Resolution)
+		internal.Note("higher", ch.Config.Site, ch.Config.Username, "")
+	}
+	return err
 }
 
 // handleSegmentForMonitor processes and writes segment data for a specific

@@ -381,6 +381,7 @@ type UpdateConfigRequest struct {
 	NotifyCooldownHours int    `form:"notify_cooldown_hours"`
 	NotifyStreamOnline  bool   `form:"notify_stream_online"`
 	SpareCores          bool   `form:"spare_cores"`
+	KeepQuality         bool   `form:"keep_quality"`
 
 	// Detection of the channels on the air
 	PresenceCampaign string `form:"presence_campaign"`
@@ -472,6 +473,7 @@ func UpdateConfig(c *gin.Context) {
 	server.Config.NotifyCooldownHours = req.NotifyCooldownHours
 	server.Config.NotifyStreamOnline = req.NotifyStreamOnline
 	server.Config.SpareCores = req.SpareCores
+	server.Config.KeepQuality = req.KeepQuality
 	internal.UseSpareCores(req.SpareCores)
 
 	server.Config.PresenceCampaign = strings.TrimSpace(req.PresenceCampaign)

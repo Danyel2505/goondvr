@@ -124,6 +124,7 @@ type settings struct {
 	NotifyCooldownHours int    `json:"notify_cooldown_hours,omitempty"`
 	NotifyStreamOnline  bool   `json:"notify_stream_online,omitempty"`
 	SpareCores          bool   `json:"spare_cores,omitempty"`
+	KeepQuality         bool   `json:"keep_quality,omitempty"`
 	StripchatPDKey      string `json:"stripchat_pdkey,omitempty"`
 
 	// Detection of the channels on the air (see presence.go).
@@ -223,6 +224,7 @@ func SaveSettings() error {
 		NotifyCooldownHours: server.Config.NotifyCooldownHours,
 		NotifyStreamOnline:  server.Config.NotifyStreamOnline,
 		SpareCores:          server.Config.SpareCores,
+		KeepQuality:         server.Config.KeepQuality,
 		StripchatPDKey:      server.Config.StripchatPDKey,
 		PresenceCampaign:    server.Config.PresenceCampaign,
 		PresenceListURL:     server.Config.PresenceListURL,
@@ -308,6 +310,7 @@ func LoadSettings() error {
 	server.Config.DiscordWebhookURL = s.DiscordWebhookURL
 	server.Config.NotifyStreamOnline = s.NotifyStreamOnline
 	server.Config.SpareCores = s.SpareCores
+	server.Config.KeepQuality = s.KeepQuality
 
 	server.Config.DiskWarningPercent = s.DiskWarningPercent
 	if server.Config.DiskWarningPercent <= 0 {

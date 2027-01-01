@@ -258,3 +258,11 @@ func (p *Playlist) stepCheck(rs *recStats, c *calm) error {
 	}
 	return nil
 }
+
+// FastStepForTest makes the waits of the watchers and the time to judge the loss short, so that a
+// test of another package can see a recording change its quality in seconds.
+func FastStepForTest() func() {
+	oh, ow, oe, or, oc := holdMax, statsWindow, pollEvery, pollRetry, calmFor
+	holdMax, statsWindow, pollEvery, pollRetry, calmFor = 500*time.Millisecond, 2*time.Second, 150*time.Millisecond, 200*time.Millisecond, time.Second
+	return func() { holdMax, statsWindow, pollEvery, pollRetry, calmFor = oh, ow, oe, or, oc }
+}
